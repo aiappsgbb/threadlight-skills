@@ -85,7 +85,7 @@ def test_maf_gateway_dependency_and_skill_contract():
     package = tomllib.loads((collector / "pyproject.toml").read_text())
     assert package["project"]["version"] == "0.5.0"
     assert {"*.yaml", "*.yml"} <= set(package["tool"]["setuptools"]["package-data"]["govern_deployment"])
-    assert 'version: "1.4.0"' in (collector / "SKILL.md").read_text()
+    assert 'version: "1.4.1"' in (collector / "SKILL.md").read_text()
     assert "MAF Responses can use the gateway producer" in (collector / "SKILL.md").read_text()
 
 
