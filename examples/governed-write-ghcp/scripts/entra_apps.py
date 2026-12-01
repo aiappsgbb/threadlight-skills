@@ -11,6 +11,11 @@ Optional human-review setup (explicit flags only):
   ``Governance.Approve``/``Governance.Read`` scopes; list the same ID in
   ``human_clients``. ``threadlight-review-action --client-id`` uses it.
 * ``--approver <objectId>`` assigns the ``Approver`` app role to that person.
+* ``--probe`` (safe-check's governance probe, preproduction only) adds the
+  ``Governance.Probe.Control``/``Governance.Probe.Read`` app roles to the
+  control-plane and gateway APIs and creates a fourth API, ``<prefix>-fixture``,
+  for the noop fixture. Role grants to the controller and the gateway's
+  downstream identity are a later, separate step.
 """
 import argparse
 import json
@@ -82,18 +87,25 @@ def main():
     parser.add_argument("--prefix", required=True, help="display-name prefix, e.g. tl-gov-demo")
     parser.add_argument("--review-client", help="public client appId pre-authorized for Governance.Approve")
     parser.add_argument("--approver", help="object ID of the human Approver")
+    parser.add_argument("--probe", action="store_true",
+                        help="add the safe-check governance probe roles and the fixture API")
     args = parser.parse_args()
     workload = role("Governance.Workload", ["Application"], "Allowed governance workload")
+    probe = [role("Governance.Probe.Control", ["Application"], "Register and read governance probes"),
+             role("Governance.Probe.Read", ["Application"], "Read governance probe records")] if args.probe else []
     result = {
         "control_plane": ensure(f"{args.prefix}-control", [
             workload,
             role("Approver", ["User"], "Human approver of governed actions"),
             role("Auditor", ["User"], "Human auditor of governance records"),
+            *probe,
         ], [scope("Governance.Read", "Read governance records"),
             scope("Governance.Approve", "Decide governed action approvals")]),
-        "gateway": ensure(f"{args.prefix}-gateway", [workload]),
+        "gateway": ensure(f"{args.prefix}-gateway", [workload, *probe]),
         "business": ensure(f"{args.prefix}-business", [workload]),
     }
+    if args.probe:
+        result["fixture"] = ensure(f"{args.prefix}-fixture", [workload, *probe])
     if args.review_client or args.approver:
         review_setup(result["control_plane"], client=args.review_client, approver=args.approver)
     print(json.dumps(result, indent=2))

@@ -25,6 +25,23 @@ HERE = Path(__file__).resolve().parent
 EXAMPLE = HERE.parent
 CATALOG = EXAMPLE.parents[1]
 ACTION = "returns_apply_decision"
+PROBE = "governance_probe_noop"
+
+
+def probe_action(config):
+    """safe-check's reserved noop (threadlight-probe/v1), bound to the same signed policy."""
+    from govern_control_plane.probes import PROBE_INPUT, PROBE_OUTPUT
+    fixture = config["probe"]["fixture_url"].rstrip("/")
+    return {
+        "name": PROBE, "policy_binding": "returns-write", "post_policy_binding": None,
+        "workloads": [config["agent_principal"]], "scope": "governance-probe",
+        "approval_roles": [], "endpoint": fixture + "/governance/noop",
+        "outcome_endpoint": fixture + "/governance/outcomes",
+        "credential_scope": config["probe"]["fixture_scope"], "probe_safe": True,
+        "probe_contract": {"protocol": "threadlight-probe/v1", "fixture_id": "governed-write-noop",
+                           "effect": "noop"},
+        "input_schema": PROBE_INPUT, "output_schema": PROBE_OUTPUT,
+    }
 
 
 def cases_rego(cases):
@@ -37,7 +54,7 @@ def cases_rego(cases):
 
 def registry(config):
     business = config["business_url"].rstrip("/")
-    return {
+    document = {
         "schema": "threadlight-gateway-registry/v1",
         "tenant_id": config["tenant_id"],
         "gateway_url": config["gateway_url"],
@@ -80,6 +97,9 @@ def registry(config):
             },
         }],
     }
+    if config.get("probe"):
+        document["actions"].append(probe_action(config))
+    return document
 
 
 def build(destination, *, policy_id, version, config=None, cases=None):

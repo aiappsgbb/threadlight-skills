@@ -12,9 +12,13 @@ the recommend-only Fast-PoC and the Production path. Participants' pilots stay
 recommend-only; the facilitator shows this one.
 
 **Live status:** executed on 2026-11-10 and 2026-11-12 in a nonproduction Azure subscription (the 2026-11-12 run adds the one-click approval panel, a cold-start warm-up and a clean provision of the composed azd project);
+redeployed on 2026-11-30 on a private network (`private-required`) with the
+agent on `microsoft-copilot-sdk` 2.0.1 and its `on_pre_tool_use` gate, where the
+post-deploy safe-check's signed noop probe passed through the same gateway binding;
 see [S8 in the execution record](../../docs/governed-returns-validation.md#s8-governed-write-on-ghcp-workshop-kit).
 That evidence covers **this one binding** in that deployment, not whole-agent
-governance, network isolation, OBO or production readiness. A new deployment
+governance, network isolation (safe-check verified the private-network
+configuration, not unreachability from outside), OBO or production readiness. A new deployment
 needs its own fresh evidence. The write records a synthetic return decision and
 audit in Cosmos; it is **never a payment or settlement**.
 
@@ -179,6 +183,54 @@ write. Facilitator script and live timings:
 instructions) without hand edits: the design-owned MCP server keeps its own
 hashed `requirements.lock`, and the pilot Bicep takes the business Cosmos endpoint
 from `RETURNS_COSMOS_URL` (after `compose_project.py`, from the business module).
+
+## Optional: the post-deploy safe-check probe (preproduction)
+
+`threadlight-safe-check --phase post-deploy` verifies a selected governance
+binding only with its signed noop probe
+([collector](../../skills/threadlight-safe-check/references/governance-probe.md)).
+The kit can carry it on the **same** gateway binding as the write:
+
+1. `python scripts/entra_apps.py --prefix <name> --probe` adds the
+   `Governance.Probe.Control`/`Governance.Probe.Read` app roles to the
+   control-plane and gateway APIs and creates `<name>-fixture` (the fixture API).
+2. Add the reserved tool to **both** contract mirrors (`specs/manifest.json` and
+   SPEC § 11a): `governance_probe_noop`, `consequence: read`,
+   `policy_binding: returns-write`, `enforcement_path: governed-tool-gateway`,
+   `intervention_points: [pre_tool_call]`, `requires: [signed-policy-bundle,
+   decision-receipt]`, plus `probe_observability` (preproduction only) and
+   `subscription`/`resource_group` in the infrastructure and package
+   configuration. The governed-write action mode accepts only this exact shape.
+3. Final policy: add `"probe": {"fixture_url": "https://<prefix>-probe-fixture.<domain>",
+   "fixture_scope": "api://<fixture-app-id>/.default"}` to the operator
+   configuration of `build_policy.py`. The registry gets the dedicated
+   `threadlight-probe/v1` action; the Rego answers only its `variant` and never
+   authorizes the business write.
+4. A controller identity distinct from the agent (a user-assigned identity on an
+   in-network host) with `Governance.Probe.Control` on the control-plane, gateway
+   and fixture APIs, Foundry User on the account and verify-only access to the
+   signing key; list it in `probe_controllers`. The gateway's downstream
+   identity needs `Governance.Workload` on the fixture API.
+5. The fixture (`skills/threadlight-safe-check/references/probe-fixture`) is
+   built on the final gateway image and copies its bundle and envelope under
+   `/config` (bundle verification rejects symlinks, so secret volumes cannot hold
+   it). Its `allowed_endpoints` equal the gateway's, its identity comes only from
+   `service_client_id` (no extra `AZURE_CLIENT_ID`), and the bindings passed to
+   `generate.py bind` include `control_client`.
+6. From a host that reaches the services: `threadlight-governance-probe`, then
+   `safe_check.py --phase post-deploy`.
+
+The probe proves the gate and the signed policy on this binding; it cannot
+certify the business write, so safe-check still reports
+`binding-live-evidence-missing:returns_apply_decision` by design. The write is
+evidenced by the invocations above, not by the collector.
+
+**Private network.** With a `private-required` foundation, `compose_project.py`
+also puts the business Cosmos account behind a private endpoint. Deploy, invoke,
+probe and seed from the in-network operator host; the approval panel needs its
+own network path to the control plane (not evidenced on a private deployment
+yet). Re-provisioning the pilot resets that host's identities: assign the
+controller identity again afterwards.
 
 ## Known limits and operator notes
 

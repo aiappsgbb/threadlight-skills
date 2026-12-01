@@ -86,6 +86,29 @@ consent were the person's own.
 | Cold start | All four apps (control plane, gateway, business API, MCP server) observed at **zero replicas**. `demo_capacity.py warm` (bounded `az` calls with retry, a `Running` replica on every app, health checks, tool-free agent ping) completed in 98 s. The next governed write (ordinary eligible case) completed in 25 s: one allow receipt, one completed operation, one decision-audit; no unknown outcome. The first warm attempt had hung for an hour on one `az containerapp update` with no timeout, the reason for the bounded calls |
 | One azd project | In a separate, since-deleted resource group: template pilot `azd provision`, `generate.py foundation`, `compose_project.py`, `azd provision` (governance foundation, business Cosmos and identities; the MCP server received the business Cosmos endpoint from the module in the same deployment), ACR remote builds with `azd publish returns-business` / `govern-publisher` and `azd deploy mcp`, then `azd provision` with both images by digest: business API and publisher job deployed, minimum replicas 0. Not run there: Entra apps, signed policy, agent, bind, business configuration or any write |
 
+**2026-11-30 follow-up (#205: a new private deployment, fresh evidence).** The
+2026-11 deployment stopped working when the subscription's remediation disabled
+public access on its Key Vault and Cosmos accounts, so the kit was redeployed in
+the same resource group with a `private-required` foundation (private endpoints
+for Key Vault, Cosmos and Blob, an internal Container Apps environment, the
+hosted agent injected into the VNet), and the old public deployment was deleted.
+Nothing is borrowed from the runs above: new signing key, policy `returns-write`
+version 1 built with the optional safe-check probe, agent version 1 on
+`microsoft-copilot-sdk` 2.0.1 whose governed host installs the
+`on_pre_tool_use` gate, model `gpt-6-luna` (Data Zone). Every call ran from the
+in-network operator host.
+
+| Check | Observed result |
+|---|---|
+| Health | Gateway `ready`, mode `enforce`, the final policy digest, `returns_apply_decision` and `governance_probe_noop` bindings healthy; control plane and business API healthy |
+| Allow / deny / escalate | Ordinary eligible case: recorded with an `audit_id`. Case outside the signed snapshot: `policy_deny`, nothing recorded. 750 EUR case: `pending_approval` with no effect |
+| Post-deploy safe-check | The collector, as a dedicated controller identity, invoked the real hosted agent twice through the gateway: probe `allow` with one fixture effect and a central receipt, probe `deny` with no effect and a central receipt. Remaining governance gap: `binding-live-evidence-missing:returns_apply_decision`, by design (a noop probe never certifies a business write) |
+| Not run | Human approval, resume and replay on the private deployment: the approval panel on the operator machine has no network path to the private control plane |
+
+Found and fixed in source during this run: the governed-write action mode
+rejected safe-check's reserved probe, and the collector accepted only a gateway
+whose registry held the probe alone, so neither could pass for this kit.
+
 **Limits and findings, stated plainly.**
 
 - In the first two runs the approval was recorded by the operator agent with

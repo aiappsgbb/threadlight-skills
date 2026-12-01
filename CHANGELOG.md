@@ -7,6 +7,27 @@ field.
 
 ## [Unreleased]
 
+### 2.81.0: governed-write kit passes the post-deploy safe-check probe, live on a private network (#205)
+
+- **Why.** #205 asked for the governed-write example to pass safe-check with the
+  SDK 2.x pre-tool-use hook as a gate. The kit had no probe, and two catalog
+  rules made it impossible for any governed-write pilot.
+- **Action mode.** `skills/_shared/action_mode.py` accepts safe-check's reserved
+  `governance_probe_noop` in a governed-write pilot only in its exact shape: a
+  read on the write's own gateway binding at `pre_tool_call`. Any other bound
+  read is still a gap.
+- **Collector** (`threadlight-safe-check` 1.4.1). `allowed_endpoints` must equal
+  exactly the endpoints the signed gateway registry declares, so one gateway can
+  serve the governed write and the probe. The noop still never certifies the
+  business binding (`binding-live-evidence-missing` stays, by design).
+- **Kit.** Optional probe: `entra_apps.py --probe`, a `probe` block for
+  `build_policy.py` (dedicated `threadlight-probe/v1` action, Rego on its
+  `variant` only), and a private endpoint for the business Cosmos account behind
+  a `private-required` foundation. README section with the operator steps.
+- **Evidence.** S8 2026-11-30 follow-up: private redeploy with the agent on
+  `microsoft-copilot-sdk` 2.0.1 and its gate, allow/deny/escalate, probe pair
+  passed. Human approval on the private deployment was not run.
+
 ### 2.80.1: foundry-iq references after the awesome-gbb rename
 
 - **Why.** awesome-gbb 6.0.0 renamed its `foundry-iq` skill to
