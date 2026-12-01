@@ -80,3 +80,19 @@ def test_compose_requires_the_foundation_and_runs_once(tmp_path, project):
     compose(project)
     with pytest.raises(ValueError, match="already_composed"):
         compose(project)
+
+
+def test_business_cosmos_follows_a_private_required_foundation(tmp_path):
+    """A private-required foundation puts the business Cosmos behind its own private endpoint."""
+    template = bicep_build(EXAMPLE / "infra/business.bicep", tmp_path / "business.json")
+    resources = template["resources"]
+    resources = list(resources.values() if isinstance(resources, dict) else resources)
+    cosmos = next(r for r in resources if r["type"] == "Microsoft.DocumentDB/databaseAccounts")
+    assert "privateEndpointSubnetId" in cosmos["properties"]["publicNetworkAccess"]
+    endpoint = next(r for r in resources if r["type"] == "Microsoft.Network/privateEndpoints")
+    assert "privateEndpointSubnetId" in endpoint["condition"]
+    assert "'Sql'" in json.dumps(endpoint["properties"]) or "Sql" in json.dumps(endpoint["properties"])
+    zone = next(r for r in resources if r["type"] == "Microsoft.Network/privateEndpoints/privateDnsZoneGroups")
+    assert "cosmosDnsZoneId" in json.dumps(zone["properties"])
+    module = load(EXAMPLE / "scripts/compose_project.py", "kit_compose_private").MODULE
+    assert "private_endpoint_subnet_id" in module and "cosmos_dns_zone_id" in module

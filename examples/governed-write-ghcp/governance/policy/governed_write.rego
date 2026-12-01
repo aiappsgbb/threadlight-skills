@@ -53,3 +53,16 @@ else := {"decision": "allow", "reason": "ordinary_return_decision"} if {
 	input.snapshot.tool_call.name == "returns_apply_decision"
 	args.decision in {"approve_refund", "deny_refund", "request_more_info", "escalate_to_supervisor"}
 }
+
+# Optional safe-check probe: the reserved governance_probe_noop only exists in the
+# registry when the operator opts in (build_policy.py "probe"). Its effect is a noop
+# on the fixture; the variant selects the expected verdict, never a business write.
+pre_tool_call := {"decision": "allow", "reason": "governance_probe_allow"} if {
+	input.snapshot.tool_call.name == "governance_probe_noop"
+	args.variant == "allow"
+}
+
+pre_tool_call := {"decision": "deny", "reason": "governance_probe_deny"} if {
+	input.snapshot.tool_call.name == "governance_probe_noop"
+	args.variant != "allow"
+}

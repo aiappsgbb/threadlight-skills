@@ -127,7 +127,9 @@ def preflight(config):
             "probe-workload-scope-mismatch")
     require(config["producer_url"] + "/mcp" == registry.gateway_url
             and config["fixture_url"] + "/governance/noop" == action.endpoint
-            and set(config["allowed_endpoints"]) == {action.endpoint, action.outcome_endpoint}
+            # Exactly the signed registry's endpoints: a gateway may also serve the governed write.
+            and set(config["allowed_endpoints"]) == {url for item in registry.actions for url in (
+                item.endpoint, item.outcome_endpoint, item.recovery_endpoint) if url}
             and config["fixture_scope"] == action.credential_scope,
             "probe-endpoint-not-in-trusted-binding")
     require(config["controller_principal"] != config["subject"]

@@ -19,3 +19,6 @@ intervention_points:
 tools:
   returns_apply_decision:
     consequence: write
+  # Optional: safe-check's reserved noop probe (build_policy.py with a "probe" block). No business effect.
+  governance_probe_noop:
+    consequence: read

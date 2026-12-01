@@ -133,3 +133,20 @@ def test_warm_bounds_every_az_call_and_retries_a_hang(monkeypatch):
     monkeypatch.setattr(capacity.time, "sleep", lambda seconds: None)
     capacity.set_replicas("rg", ["business"], 1, attempts=3)
     assert len(seen) == 2 and all(t and t <= 300 for t in seen)
+
+
+def test_entra_apps_probe_option_adds_controller_roles_and_a_fixture_api(monkeypatch):
+    entra = script("entra_apps")
+    created = {}
+    monkeypatch.setattr(entra, "ensure", lambda name, roles, scopes=(): created.setdefault(
+        name, sorted(r["value"] for r in roles)) and {"appId": name, "objectId": name, "servicePrincipalId": name})
+    monkeypatch.setattr(sys, "argv", ["entra_apps.py", "--prefix", "kit", "--probe"])
+    entra.main()
+    probe_roles = {"Governance.Probe.Control", "Governance.Probe.Read"}
+    assert probe_roles <= set(created["kit-control"]) and probe_roles <= set(created["kit-gateway"])
+    assert set(created["kit-fixture"]) == probe_roles | {"Governance.Workload"}
+    assert not probe_roles & set(created["kit-business"])
+    created.clear()
+    monkeypatch.setattr(sys, "argv", ["entra_apps.py", "--prefix", "kit"])
+    entra.main()
+    assert "kit-fixture" not in created and not probe_roles & set(created["kit-control"])

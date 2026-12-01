@@ -7,7 +7,7 @@ description: >
   governance requiring deployed enforcement evidence. Not for deployment
   orchestration (threadlight-deploy) or general agent evaluations (microsoft-foundry).
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 ## Presenter-ready consumer gate

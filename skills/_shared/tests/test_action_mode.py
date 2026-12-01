@@ -451,3 +451,26 @@ def test_governed_write_without_spec_is_a_gap(tmp_path):
 @pytest.mark.parametrize("framework", ["microsoft-copilot-sdk", "github-copilot-sdk"])
 def test_governed_write_accepts_microsoft_copilot_sdk_and_legacy_alias(tmp_path, framework):
     assert _gw_gaps(tmp_path, _gw_spec(framework=framework)) == []
+
+
+def _probe(*, name="governance_probe_noop", binding="returns-recommendation-write-v1",
+           path="governed-tool-gateway", requires="[signed-policy-bundle, decision-receipt]"):
+    return (f"  - id: {name}\n    consequence: read\n    policy_binding: {binding}\n"
+            f"    enforcement_path: {path}\n    intervention_points: [pre_tool_call]\n"
+            f"    safe_principles: [scope, audit]\n    requires: {requires}\n")
+
+
+def test_governed_write_accepts_safe_checks_reserved_probe_on_the_same_binding(tmp_path):
+    """The post-deploy safe-check probe is a noop on the write's own gateway binding, not a second write."""
+    reads = ("returns_get_case", "return_policy_search")
+    base = "".join(READ_TOOL.format(name=n) for n in reads) + _bound_write()
+    assert _gw_gaps(tmp_path, _gw_spec(contract=base + _probe())) == []
+    for index, (probe, expected) in enumerate((
+            (_probe(name="audit_lookup"), "binds read tool audit_lookup"),
+            (_probe(binding="another-policy"), "binds read tool governance_probe_noop"),
+            (_probe(requires="[authorization]"), "binds read tool governance_probe_noop"),
+            (_probe(path="local-agent-hooks"), "invalid SPEC § 11a contract"))):
+        root = tmp_path / str(index)
+        root.mkdir()
+        gaps = _gw_gaps(root, _gw_spec(contract=base + probe))
+        assert any(expected in gap for gap in gaps), (probe, gaps)

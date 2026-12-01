@@ -83,6 +83,8 @@ module business 'business.bicep' = {
     ]
     businessImage: businessImage
     businessConfig: loadJsonContent('business-config.json')
+    privateEndpointSubnetId: governanceConfig.network.?private_endpoint_subnet_id ?? ''
+    cosmosDnsZoneId: governanceConfig.network.?cosmos_dns_zone_id ?? ''
   }
   dependsOn: [governance]
 }

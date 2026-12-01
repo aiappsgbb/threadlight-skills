@@ -26,6 +26,10 @@ param publisherClientId string
 @description('Control-plane image by digest that contains publish_policy.py; empty skips the job.')
 param publisherImage string = ''
 param publisherEnv array = []
+@description('private-required foundation only: the private endpoint subnet. Empty keeps the public-authenticated Cosmos endpoint.')
+param privateEndpointSubnetId string = ''
+@description('private-required foundation only: privatelink.documents.azure.com zone linked to the VNet.')
+param cosmosDnsZoneId string = ''
 
 var cosmosName = '${prefix}-biz-${uniqueString(resourceGroup().id)}'
 var writerRole = '00000000-0000-0000-0000-000000000002' // Cosmos DB Built-in Data Contributor
@@ -46,7 +50,22 @@ resource cosmos 'Microsoft.DocumentDB/databaseAccounts@2025-04-15' = {
     capabilities: [{ name: 'EnableServerless' }]
     locations: [{ locationName: location, failoverPriority: 0 }]
     consistencyPolicy: { defaultConsistencyLevel: 'Session' }
+    publicNetworkAccess: empty(privateEndpointSubnetId) ? 'Enabled' : 'Disabled'
   }
+}
+resource cosmosPe 'Microsoft.Network/privateEndpoints@2024-05-01' = if (!empty(privateEndpointSubnetId)) {
+  name: '${prefix}-biz-cosmos-pe'
+  location: location
+  tags: tags
+  properties: {
+    subnet: { id: privateEndpointSubnetId }
+    privateLinkServiceConnections: [{ name: 'cosmos', properties: { privateLinkServiceId: cosmos.id, groupIds: ['Sql'] } }]
+  }
+}
+resource cosmosPeDns 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = if (!empty(privateEndpointSubnetId)) {
+  parent: cosmosPe
+  name: 'default'
+  properties: { privateDnsZoneConfigs: [{ name: 'cosmos', properties: { privateDnsZoneId: cosmosDnsZoneId } }] }
 }
 resource database 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases@2025-04-15' = {
   parent: cosmos

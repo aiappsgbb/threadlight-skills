@@ -214,6 +214,11 @@ def _bound_write_gaps(tool: dict) -> list[str]:
     return gaps
 
 
+# threadlight-safe-check's reserved post-deploy noop; the collector requires exactly this shape.
+SAFE_CHECK_PROBE = "governance_probe_noop"
+SAFE_CHECK_PROBE_REQUIRES = frozenset({"audit", "decision-receipt", "durable-audit", "signed-policy-bundle"})
+
+
 def governed_write_gaps(workspace: Path) -> list[str]:
     """Why a governed-write workspace is not consistent; ``[]`` when it is (or is not governed-write)."""
     workspace = Path(workspace)
@@ -224,14 +229,26 @@ def governed_write_gaps(workspace: Path) -> list[str]:
         return gaps
     bound: list[dict] = []
     reads: set[str] = set()
+    probes: list[dict] = []
     for tool in (contract or {}).get("tools", []):
         if tool["consequence"] != "read":
             bound.append(tool)
         elif tool["enforcement_path"] == "none":
             reads.add(tool["id"])
+        elif tool["id"] == SAFE_CHECK_PROBE:
+            probes.append(tool)
         else:
             gaps.append(f"action-mode: governed-write pilot binds read tool {tool['id']}; every tool but the "
                         "one write must be an unbound read")
+    for probe in probes:
+        # safe-check's reserved noop (threadlight-probe/v1): no effect, on the write's own gateway binding.
+        if (len(bound) != 1 or probe["policy_binding"] != bound[0]["policy_binding"]
+                or probe["enforcement_path"] != "governed-tool-gateway"
+                or probe["intervention_points"] != ["pre_tool_call"]
+                or not set(probe.get("requires") or []) <= SAFE_CHECK_PROBE_REQUIRES):
+            gaps.append(f"action-mode: governed-write pilot binds read tool {probe['id']}; every tool but the "
+                        "one write must be an unbound read (the reserved safe-check probe must use the write's "
+                        "gateway binding at `pre_tool_call`)")
     if contract is not None:
         if len(bound) != 1:
             found = ", ".join(t["id"] for t in bound) or "none"
