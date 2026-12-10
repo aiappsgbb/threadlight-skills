@@ -10,7 +10,8 @@ description: >-
   threadlight-production-ready only consumes verified artifacts. Advisory.
   USE FOR: Azure consumption projection, post-deploy cost, SKU diff, PAYG vs
   PTU, load profile, cost manifest, pre-sales estimate, EA/MCA discount, cost
-  actuals, forecast vs actual, reconciliation. DO NOT USE FOR: AOAI-only
+  actuals, forecast vs actual, reconciliation, token economics, cost per
+  successful task. DO NOT USE FOR: AOAI-only
   break-even without a pilot (use paygo-ptu-cost-analyzer); subscription bill analysis, budgets or
   rightsizing outside a pilot (use cost-analysis / cost-governance /
   cost-optimization); Bicep mutation (use threadlight-deploy).
@@ -54,6 +55,18 @@ consumers of what this skill publishes:
 - `COST-103` = **PAYG/PTU recommendation at observed token volume**.
 - `KPI-003` = **measured cost per successful interaction joined with eval and
   telemetry evidence**.
+
+### Token levers behind the unit cost
+
+The forecast prices declared tokens; it does not say why a task needs them.
+[`references/token-economics/README.md`](references/token-economics/README.md)
+(Threadlight-owned port) holds the per-inference cost model (uncached, cached,
+cache-write and reasoning tokens), the lever ladder (prompt and tool-output diet,
+deferred tool loading, cache-friendly prefixes, output budgets, compaction, model
+right-sizing and router fee, service tiers) and which levers the MAF and Copilot
+SDK hosted agents actually document. Judge a lever by **cost per correctly
+completed business task** before go-live and by `KPI-003` after it; the design
+side records the budget in SPEC § 12 `token_budget` (read by advisory `COST-008`).
 
 ## Why this skill exists
 
@@ -525,6 +538,8 @@ audience. Never hand the internal variant to a customer.
 - `references/hardening-delta-catalog.json` — per-posture production-hardening / estate delta
 - `references/onepager-template.html` — seller one-pager template (HTML, best-effort PDF)
 - `references/consumption-formulas.md` — per-resource math + citations
+- `references/token-economics/README.md` — token levers, cost per correctly
+  completed task, runtime applicability (Threadlight-owned port, see its `PROVENANCE.md`)
 - `references/pricing-fixtures/*.json` — fallback price snapshots
 - `references/fixtures/sample-pilot-consumption/` — end-to-end fixture
   with filled SPEC + manifest + expected golden artefacts (used by the

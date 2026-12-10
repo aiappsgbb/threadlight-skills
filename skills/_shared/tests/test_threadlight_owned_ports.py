@@ -37,7 +37,12 @@ PORTED_REFERENCES = {
     "foundry-agt": "threadlight-govern/references/agt-inprocess",
     "foundry-observability": "threadlight-deploy/references/observability",
 }
-PORT_ROOTS = [*PORTED_SKILLS.values(), *PORTED_REFERENCES.values()]
+# Ports taken after the checked catalog commit, each pinned to its own source commit.
+LATER_PORTS = {
+    "token-economics": ("threadlight-consumption-iq/references/token-economics",
+                        "88d66161acbb6628f2716e56f352ed1a59213ac4"),
+}
+PORT_ROOTS = [*PORTED_SKILLS.values(), *PORTED_REFERENCES.values(), *(t for t, _ in LATER_PORTS.values())]
 
 # Historical or generated surfaces that may keep the awesome-gbb names.
 HISTORY = re.compile(
@@ -84,7 +89,7 @@ def routed_away_names():
     and the official-default ones that are not themselves official skill names."""
     data, official = manifest(), official_names()
     replaced = {n for n, e in data["skills"].items() if e["label"] == "official-default" and n not in official}
-    return replaced | set(PORTED_SKILLS) | set(PORTED_REFERENCES)
+    return replaced | set(PORTED_SKILLS) | set(PORTED_REFERENCES) | set(LATER_PORTS)
 
 
 def live_files():
@@ -107,17 +112,19 @@ def test_ported_skills_are_threadlight_owned_and_routable():
 
 
 def test_every_port_records_mit_provenance_at_the_source_commit():
+    source = {root: SOURCE_SHA for root in PORT_ROOTS}
+    source.update({root: sha for root, sha in LATER_PORTS.values()})
     for root in PORT_ROOTS:
         prov = SKILLS / root / "PROVENANCE.md"
         assert prov.exists(), f"{root}: PROVENANCE.md missing"
         text = prov.read_text(encoding="utf-8")
-        assert SOURCE_SHA in text, root
+        assert source[root] in text, root
         assert "MIT License" in text and "AI Global Black Belts" in text, root
         assert "Permission is hereby granted, free of charge" in text, root
 
 
 def test_ported_reference_indexes_carry_a_threadlight_owned_banner():
-    for root in PORTED_REFERENCES.values():
+    for root in [*PORTED_REFERENCES.values(), *(t for t, _ in LATER_PORTS.values())]:
         readme = (SKILLS / root / "README.md").read_text(encoding="utf-8")
         assert "Threadlight-owned" in readme[:1500], root
         assert not readme.startswith("---"), f"{root}: a reference must not carry skill frontmatter"
@@ -135,6 +142,18 @@ def test_manifest_labels_ports_threadlight_owned_with_existing_targets():
         assert entry["threadlight_target"] == f"skills/{target}", source
         assert (ROOT / entry["threadlight_target"]).is_dir(), source
         assert entry["provenance"].startswith("awesome-gbb@7f1de882"), source
+
+
+def test_later_ports_are_recorded_against_their_own_source_commit():
+    data = manifest()
+    later = {e["skill"]: e for e in data["custom_catalog"]["later_ports"]}
+    for source, (target, sha) in LATER_PORTS.items():
+        entry = data["skills"][source]
+        assert entry["label"] == "threadlight-owned", source
+        assert entry["threadlight_target"] == f"skills/{target}", source
+        assert entry["provenance"] == f"awesome-gbb@{sha[:8]} (MIT)", source
+        assert later[source]["commit"] == sha, source
+        assert source not in data["custom_catalog"]["skills"], "later ports are not part of the checked commit"
 
 
 def test_relative_links_inside_ports_resolve():

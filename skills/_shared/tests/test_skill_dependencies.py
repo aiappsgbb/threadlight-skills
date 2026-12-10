@@ -60,7 +60,11 @@ def test_manifest_covers_the_whole_checked_custom_catalog():
     assert re.fullmatch(r"[0-9a-f]{40}", catalog["commit_checked"])
     names = catalog["skills"]
     assert len(names) == len(set(names)) >= 40
-    assert sorted(data["skills"]) == sorted(names)
+    later = catalog.get("later_ports", [])
+    for port in later:
+        assert re.fullmatch(r"[0-9a-f]{40}", port["commit"]), port
+        assert port["version"] and port["skill"] not in names, port
+    assert sorted(data["skills"]) == sorted(names + [p["skill"] for p in later])
 
 
 def test_every_entry_has_a_valid_label_and_evidence():
