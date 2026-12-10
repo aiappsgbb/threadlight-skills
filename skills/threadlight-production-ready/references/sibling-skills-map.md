@@ -13,16 +13,16 @@ the invocation is expected to flip green.
 | AOPS-001 | `foundry-agentops` (awesome-gbb, GBB pattern) | opted-in agent root, current binding and owner-approved runtime scope | Merged consumable-main pin `2db28d1f52bf288f2d0fd40b7c8beb913ceeee09`; native `0.14.0`. Re-run `threadlight-agentops` and canonical domains; not certification or a tagged-release claim. |
 | NET-501 | `threadlight-citadel-spoke` (Threadlight-owned) | `spoke_subscription_id`, `spoke_resource_group`, `hub_subscription_id`, `hub_apim_resource_id`, `access_contract_product` | Hub coordinates may need user confirmation if not in framing. |
 | NET-502 | `threadlight-citadel-spoke` (Threadlight-owned) | (same as NET-501) | Same skill handles reachability — single invocation closes both. |
-| IAM-101 | `microsoft-foundry` (official; RBAC guidance, no automated audit) | `subscription_id`, `resource_group`, `target_principal_types` | The official skill gives RBAC guidance, not an automated audit; this finding stays `kind: manual`. |
+| IAM-101 | `microsoft-foundry` (official; RBAC guidance, no automated audit) | `subscription_id`, `resource_group`, `target_principal_types` | Official guidance (`microsoft-foundry` `rbac/rbac.md`, plus `azure-compliance`), not an automated audit; the IAM-101 report format stays in threadlight-production-ready. Stays `kind: manual`. |
 | MDL-010 | `foundry-iq` (official, `foundry-iq-skills@azure-skills`) | `subscription_id`, `resource_group`, `private_endpoint_required: true` | Existing skill — confirm version ≥ 0.3.0. |
 | MDL-011 | `threadlight-deploy/references/hosted-agent/maf` (Threadlight-owned) | `subscription_id`, `resource_group`, `retention_days` (from framing) | Thread retention policy. |
-| OBS-106 | `azure-diagnostics` (official) | `subscription_id`, `resource_group`, `target_resource_types` | The official skill diagnoses but does not emit this baseline; fall back to `kind: manual`. |
+| OBS-106 | `azure-diagnostics` (official) | `subscription_id`, `resource_group`, `target_resource_types` | The official skill diagnoses but does not emit this baseline verdict. Stays `kind: manual`. |
 | REL-009 | `threadlight-deploy/references/hosted-agent/maf` long-running mode (Threadlight-owned) | agent caller code | Vendor `long_running_client.py`; inventory only. |
 | REL-010 | `threadlight-deploy/references/hosted-agent/maf` long-running mode (Threadlight-owned) | `src/agent/container.py` | Or label the agent "background only, not crash-resilient". |
 | REL-011 | `threadlight-deploy/references/hosted-agent/maf` long-running mode (Threadlight-owned) | `src/agent/container.py` | Prove offline with `threadlight-local-test` crash harness (local evidence). |
 | REL-012 | `threadlight-governed-actions` (Threadlight-owned) | governed tools, phase ids | § Recovered handlers: `recovery_scope` reuses operation ids. |
-| REL-007 | `azure-backup-readiness` *(planned — awesome-gbb#267; GBB pattern, not a Microsoft product skill)* | `subscription_id`, `resource_group`, `protected_item_types` | Not yet released — fall back to `kind: manual`. |
-| SRE-104 | `azure-monitor-alert-baseline` *(planned — awesome-gbb#272; GBB pattern, not a Microsoft product skill)* | `subscription_id`, `resource_group`, `alert_baseline_kind` | Not yet released — fall back to `kind: manual`. |
+| REL-007 | `azure-backup-readiness` *(residual GBB pattern, not a Microsoft product skill or a Threadlight dependency)* | `subscription_id`, `resource_group`, `protected_item_types` | Optional aid for the manual restore drill. Stays `kind: manual`. |
+| SRE-104 | `azure-monitor-alert-baseline` *(residual GBB pattern, not a Microsoft product skill or a Threadlight dependency)* | `subscription_id`, `resource_group`, `alert_baseline_kind` | Optional aid for the manual alert baseline. Stays `kind: manual`. |
 | SAFE-101 | `threadlight-redteam` | `target` (repo root); re-runs adversarial scan after policy hardening via `threadlight-govern` | Jailbreak attack-success-rate above threshold — harden prompt shields + content filter, then re-scan. |
 | SAFE-102 | `threadlight-redteam` | `target` (repo root); re-runs adversarial scan after tool-authorization hardening via `threadlight-govern` | Prompt-injection (direct/XPIA) ASR above threshold — enable indirect-attack shield + HITL gate, then re-scan. |
 | SAFE-103 | `threadlight-redteam` | `target` (repo root); re-runs adversarial scan after egress hardening via `threadlight-govern` | Data/prompt exfiltration ASR above threshold — deny egress sinks + block external PII, then re-scan. |
@@ -42,17 +42,16 @@ the invocation is expected to flip green.
 | UPG-002 | `threadlight-upgrade` | (same) | Preview / runtime-policy expiry drift. |
 | UPG-003 | `threadlight-upgrade` | (same); restore official version source | Upgrade candidate verification against official source. |
 
-## Planned but not implemented (placeholders — recipes are `kind: manual` until skill ships)
+## Residual GBB pattern skills (recipes stay `kind: manual`)
 
-The four rows above marked *(planned)* reference awesome-gbb upstream issues
-#267, #268, #271, #272. Until those skills ship, the corresponding recipes
-MUST declare `kind: manual` and explain the manual procedure. When a sibling
-skill ships:
-
-1. Update its recipe's front-matter from `kind: manual` to `kind: sibling-skill`.
-2. Add `sibling_skill: <skill-name>` to the front-matter.
-3. Update this table to remove the *(planned)* tag.
-4. Add a row to the v0.4.x changelog.
+Rows marked *(residual ...)* name an awesome-gbb skill that exists but is a
+**residual** GBB pattern under `skills/_shared/skill-dependencies.json`:
+optional, not a Threadlight dependency. Their recipes MUST declare
+`kind: manual`; the operator may use the skill as an aid for the manual
+procedure. A recipe flips to `kind: sibling-skill`
+(`references/runbooks/sibling-skill-flip-protocol.md`) only when an official
+`azure@azure-skills` skill covers the check, or the capability is ported into
+threadlight-skills as a Threadlight-owned skill or reference.
 
 ## Invocation contract for the agent
 
