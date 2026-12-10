@@ -106,7 +106,6 @@ field.
   effect on score/coverage/recommendation); port and manifest tests cover
   `later_ports`; `technical-guidance.test.js` checks the runtime table and links.
   No live measurement was run.
-||||||| parent of 07413952 (2.84.0: dependency and official-skills refresh, governed runtime on MAF 1.22)
 
 ### 2.81.2: production-ready sibling skills described as residual, not planned (#35)
 
