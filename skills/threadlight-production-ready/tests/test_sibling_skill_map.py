@@ -41,12 +41,13 @@ def test_map_lists_at_least_one_sibling_recipe():
     assert _sibling_skill_recipes(), "no sibling-skill recipes found; expected NET-501 at minimum"
 
 
-def test_recipes_for_planned_siblings_must_be_manual():
-    """Recipes for unbuilt upstream sibling skills MUST be kind: manual (issue #31).
-    
-    The sibling-skills-map.md marks planned skills inline as `*(planned — awesome-gbb#NNN)*`.
-    Any recipe in such a row must declare `kind: manual` in its YAML front-matter.
-    Otherwise the apply-plan dispatcher would call a non-existent sibling skill.
+def test_recipes_for_residual_siblings_must_be_manual():
+    """Recipes whose only automation is a residual GBB pattern skill MUST be kind: manual.
+
+    The map marks those rows `*(residual GBB pattern ...)*`: the awesome-gbb skill
+    exists but is optional, not a Threadlight dependency
+    (`skills/_shared/skill-dependencies.json`), so the apply-plan dispatcher must
+    not call it (issue #31, then #35).
     """
     import re
     import pathlib
@@ -54,7 +55,7 @@ def test_recipes_for_planned_siblings_must_be_manual():
     text = MAP.read_text(encoding="utf-8")
     planned_recipes = []
     for line in text.splitlines():
-        if "(planned" not in line:
+        if "(residual" not in line:
             continue
         if not line.lstrip().startswith("|"):
             continue
@@ -67,7 +68,7 @@ def test_recipes_for_planned_siblings_must_be_manual():
             continue
         planned_recipes.append(first)
     
-    assert planned_recipes, "expected at least one '(planned' row in sibling-skills-map.md"
+    assert planned_recipes, "expected at least one '(residual' row in sibling-skills-map.md"
     
     offenders = []
     for rid in planned_recipes:
@@ -82,16 +83,28 @@ def test_recipes_for_planned_siblings_must_be_manual():
             continue
         if m.group(1) != "manual":
             offenders.append(
-                f"{rid}: kind: {m.group(1)} but sibling skill is unbuilt — must be 'manual'."
+                f"{rid}: kind: {m.group(1)} but its sibling skill is residual — must be 'manual'."
             )
     
     assert offenders == [], (
-        "Planned-sibling rule violated. See #31.\n  " + "\n  ".join(offenders)
+        "Residual-sibling rule violated. See #31.\n  " + "\n  ".join(offenders)
     )
+
+
+def test_released_siblings_are_not_described_as_planned():
+    """awesome-gbb#267/#268/#271/#272 shipped; the docs must not call them unbuilt (#35)."""
+    texts = {MAP.name: MAP.read_text(encoding="utf-8")}
+    texts["SKILL.md"] = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    for path in RDIR.glob("*.md"):
+        texts[path.name] = path.read_text(encoding="utf-8")
+    stale = re.compile(r"\*\(planned|not yet shipped|sibling_skill_status:\s*planned|awesome-gbb#(267|268|271|272)")
+    offenders = [name for name, text in texts.items() if stale.search(text)]
+    assert not offenders, f"released sibling skills still described as planned in: {offenders}"
 
 
 if __name__ == "__main__":
     test_every_sibling_recipe_is_in_map()
     test_map_lists_at_least_one_sibling_recipe()
-    test_recipes_for_planned_siblings_must_be_manual()
+    test_recipes_for_residual_siblings_must_be_manual()
+    test_released_siblings_are_not_described_as_planned()
     print("OK")

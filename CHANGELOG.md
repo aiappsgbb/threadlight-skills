@@ -7,6 +7,22 @@ field.
 
 ## [Unreleased]
 
+### 2.81.2: production-ready sibling skills described as residual, not planned (#35)
+
+- **Why.** #35 (June) gated production-ready on four awesome-gbb skills
+  (#267, #268, #271, #272). They have since shipped, and the official-first
+  policy in `skills/_shared/skill-dependencies.json` classifies them as
+  residual GBB patterns, not Threadlight dependencies. The sibling-skills map,
+  the IAM-101 and OBS-106 recipes and `SKILL.md` still called them planned and
+  unreleased.
+- **Change** (`threadlight-production-ready` 0.16.1). The map marks REL-007,
+  SRE-104, IAM-101 and OBS-106 aids as *(residual ...)*; the recipes stay
+  `kind: manual` with `sibling_skill_status: residual`. The flip protocol now
+  flips a recipe only for official coverage or a Threadlight port, not because
+  an awesome-gbb skill shipped.
+- **Guard.** `test_sibling_skill_map.py` requires residual rows to be manual
+  and rejects planned/unshipped wording for those four skills.
+
 ### 2.81.1: Pattern 0 quickstart installs again without constraints
 
 - **Why.** The weekly `dependency-rot-watchdog` was red from 2026-11-23:

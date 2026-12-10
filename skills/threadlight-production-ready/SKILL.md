@@ -7,7 +7,7 @@ description: >-
   value page for the process owner and sponsor (pilot_value.py). Not for
   deployment, runtime implementation, model evaluation or hub provisioning.
 metadata:
-  version: "0.16.0"
+  version: "0.16.1"
 ---
 
 # Threadlight Production Ready — paving the path to production
@@ -1443,8 +1443,10 @@ field-test protocols without claiming field execution.
   themed release)
 - ADO and GitLab `--scaffold-cicd` targets (v0.5.0 still ships GitHub Actions
   only; deferred pending field-test signal on demand)
-- 4 remaining sibling-skill flips: awesome-gbb#267 (REL-007), #269, #270,
-  #272 (SRE-104); gated on upstream landings, then follow
+- Sibling-skill flips for REL-007, SRE-104, IAM-101 and OBS-106: their
+  awesome-gbb skills shipped but are residual GBB patterns under the
+  official-first policy, so the recipes stay manual; a flip needs official
+  coverage or a Threadlight port, then
   `references/runbooks/sibling-skill-flip-protocol.md`
 - ~19 remaining experimental recipes (`"experimental": True` in
   `FINDING_CATALOG`); promote one-by-one as field signal arrives
