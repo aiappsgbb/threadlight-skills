@@ -15,9 +15,11 @@ field.
   residual GBB patterns, not Threadlight dependencies. The sibling-skills map,
   the IAM-101 and OBS-106 recipes and `SKILL.md` still called them planned and
   unreleased.
-- **Change** (`threadlight-production-ready` 0.16.1). The map marks REL-007,
-  SRE-104, IAM-101 and OBS-106 aids as *(residual ...)*; the recipes stay
-  `kind: manual` with `sibling_skill_status: residual`. The flip protocol now
+- **Change** (`threadlight-production-ready` 0.16.1). The map marks the REL-007
+  and SRE-104 aids as *(residual ...)*. IAM-101 and OBS-106 point to the
+  official skills the policy maps them to (`microsoft-foundry` RBAC guidance and
+  `azure-compliance`; `azure-diagnostics`), with `sibling_skill_status:
+  official-guidance`. All four recipes stay `kind: manual`. The flip protocol now
   flips a recipe only for official coverage or a Threadlight port, not because
   an awesome-gbb skill shipped.
 - **Guard.** `test_sibling_skill_map.py` requires residual rows to be manual

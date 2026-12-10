@@ -1443,10 +1443,10 @@ field-test protocols without claiming field execution.
   themed release)
 - ADO and GitLab `--scaffold-cicd` targets (v0.5.0 still ships GitHub Actions
   only; deferred pending field-test signal on demand)
-- Sibling-skill flips for REL-007, SRE-104, IAM-101 and OBS-106: their
-  awesome-gbb skills shipped but are residual GBB patterns under the
-  official-first policy, so the recipes stay manual; a flip needs official
-  coverage or a Threadlight port, then
+- Sibling-skill flips for REL-007 and SRE-104 (awesome-gbb skills shipped but
+  are residual GBB patterns) and IAM-101 and OBS-106 (official skills give
+  guidance or diagnosis, not the verdict): the recipes stay manual; a flip
+  needs an official skill that emits the verdict or a Threadlight port, then
   `references/runbooks/sibling-skill-flip-protocol.md`
 - ~19 remaining experimental recipes (`"experimental": True` in
   `FINDING_CATALOG`); promote one-by-one as field signal arrives

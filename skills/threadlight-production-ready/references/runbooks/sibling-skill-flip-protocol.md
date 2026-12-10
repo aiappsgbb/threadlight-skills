@@ -22,7 +22,7 @@ An awesome-gbb skill shipping on its own stays residual and does not flip the re
    replace it with a brief mention of which version flipped it (e.g. "shipped v0.5.x").
 2. Open `references/remediation-recipes/<RECIPE-ID>.md`. Change front-matter:
    - `kind: manual` → `kind: sibling-skill`
-   - `sibling_skill_status: residual` → `sibling_skill_status: built`
+   - `sibling_skill_status: residual` or `official-guidance` → `sibling_skill_status: built`
    - Keep `sibling_skill: <skill-name>` as-is.
 3. Replace the `## Edit recipe` body's "manual today" preamble with a `sibling-skill`
    dispatch block — copy the shape from any existing `kind: sibling-skill` recipe
