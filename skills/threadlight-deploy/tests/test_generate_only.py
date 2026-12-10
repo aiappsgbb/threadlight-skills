@@ -759,7 +759,7 @@ def test_run_evals_judge_is_the_fixed_model_not_the_router(generated: Path, tmp_
 def test_generated_agent_defaults_to_microsoft_copilot_sdk_2(generated: Path):
     agent = generated / "src" / "agent"
     ghcp = PILOT.parent
-    assert '"microsoft-copilot-sdk==2.0.1"' in (agent / "pyproject.toml").read_text()
+    assert '"microsoft-copilot-sdk==2.0.6"' in (agent / "pyproject.toml").read_text()
     assert (agent / "requirements.lock").read_text() == (ghcp / "requirements.lock").read_text()
     assert (agent / "Dockerfile").read_text() == (ghcp / "Dockerfile").read_text()
 

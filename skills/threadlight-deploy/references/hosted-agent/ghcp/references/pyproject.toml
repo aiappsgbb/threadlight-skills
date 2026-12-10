@@ -9,7 +9,7 @@ dependencies = [
     # bundle the native runtime: the Dockerfile stages it at build time. The
     # sdk_line v1 escape hatch (generate_only.py --sdk-line v1) swaps this pin
     # for github-copilot-sdk==1.0.1 and uses sdk-v1/requirements.lock.
-    "microsoft-copilot-sdk==2.0.1",
+    "microsoft-copilot-sdk==2.0.6",
     # 1.3.0 (GA) adds the typed Voice Live Bridge host used by the opt-in
     # voice front-end (THREADLIGHT_VOICE_BRIDGE=1); text-only agents use the
     # same InvocationAgentServerHost as before.

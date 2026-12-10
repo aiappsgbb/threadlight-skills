@@ -891,7 +891,7 @@ def vendor_gateway(target):
     (destination / "pyproject.toml").write_text(pyproject)
 
 
-COPILOT_SDK_PINS = {"v2": "microsoft-copilot-sdk==2.0.1", "v1": "github-copilot-sdk==1.0.1"}
+COPILOT_SDK_PINS = {"v2": "microsoft-copilot-sdk==2.0.6", "v1": "github-copilot-sdk==1.0.1"}
 COPILOT_RUNTIME_STAGE = (
     "# Microsoft Copilot SDK 2.x wheels do not bundle the native runtime: stage the pinned release.\n"
     "# Hosted agents run with HOME=/home/session, so a build-time ~/.cache would not be found.\n"
@@ -948,8 +948,11 @@ def ghcp_pyproject(pyproject, *, voice, existing=None):
     github-copilot-sdk 1.0.x line (generate_only --sdk-line v1) stays on it.
     """
     line = "v1" if existing and re.search(r'"github-copilot-sdk\s*[=<>~]', existing) else "v2"
-    pyproject = pyproject.replace('  "agent-framework-core==1.14.0",', f'  "{COPILOT_SDK_PINS[line]}",')
-    pyproject = "\n".join(line for line in pyproject.splitlines() if "agent-framework-foundry" not in line) + "\n"
+    pyproject = pyproject.replace('  "agent-framework-core==1.22.0",', f'  "{COPILOT_SDK_PINS[line]}",')
+    # Drop the MAF-only packages (and their comments) and the MAF cohort's openai 2.x hold.
+    pyproject = "\n".join(line for line in pyproject.splitlines()
+                          if "agent-framework" not in line and "foundry-hosting" not in line
+                          and not line.lstrip().startswith(('"openai==', "# openai 3"))) + "\n"
     if voice:
         # agentserver-responses is MAF-only; the GHCP Invocations host never imports it.
         pyproject = "\n".join(line for line in pyproject.splitlines()

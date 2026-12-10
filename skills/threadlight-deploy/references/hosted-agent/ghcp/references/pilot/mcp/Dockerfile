@@ -7,7 +7,7 @@ FROM mcr.microsoft.com/oryx/python:3.12
 WORKDIR /app/src/mcp
 COPY src/mcp/ /app/src/mcp/
 COPY specs/sample-data/ /app/specs/sample-data/
-# Exact, hashed pins (mcp==1.29.1; mcp 2.x removed `mcp.server.fastmcp`).
+# Exact, hashed pins (mcp==1.30.0; mcp 2.x removed `mcp.server.fastmcp`).
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 ENV SAMPLE_DATA_DIR=/app/specs/sample-data MCP_TRANSPORT=streamable-http PORT=8080
 EXPOSE 8080

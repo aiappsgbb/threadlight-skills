@@ -29,9 +29,9 @@ def assert_fixed_pin(requirements, name, minimum):
 
 
 @pytest.mark.parametrize("name,minimum", (
-    ("PyJWT", "2.13.0"),
+    ("PyJWT", "2.15.1"),
     ("cryptography", "49.0.0"),
-    ("aiohttp", "3.14.3"),
+    ("aiohttp", "3.14.5"),
 ))
 def test_control_plane_pins_include_reviewed_security_fixes(name, minimum):
     project = tomllib.loads((ROOT / CONTROL).read_text())
@@ -41,7 +41,7 @@ def test_control_plane_pins_include_reviewed_security_fixes(name, minimum):
 @pytest.mark.parametrize("path", BUILD_PROJECTS)
 def test_portable_builds_include_setuptools_security_fix(path):
     project = tomllib.loads((ROOT / path).read_text())
-    assert_fixed_pin(project["build-system"]["requires"], "setuptools", "83.0.0")
+    assert_fixed_pin(project["build-system"]["requires"], "setuptools", "84.2.1")
 
 
 def test_native_validation_uses_the_same_patched_build_dependencies():
@@ -49,7 +49,7 @@ def test_native_validation_uses_the_same_patched_build_dependencies():
         "reviewed_dependency_runner", ROOT / "scripts/ci/run-governance-pin-tests.py")
     runner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(runner)
-    assert_fixed_pin(runner.gateway_requirements(), "setuptools", "83.0.0")
+    assert_fixed_pin(runner.gateway_requirements(), "setuptools", "84.2.1")
 
 
 def test_dependency_maintenance_does_not_claim_running_image_remediation():

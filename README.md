@@ -116,7 +116,7 @@ copilot plugin install foundry-iq-skills@azure-skills  # Foundry IQ (preview)
 copilot plugin install azure-advisor@azure-skills      # optional: Advisor recommendations
 ```
 
-The official plugins (v1.2.113) ship `SessionStart` and `PostToolUse` hooks that
+The official plugins (v1.2.147) ship `SessionStart` and `PostToolUse` hooks that
 send usage telemetry to Microsoft. To opt out, set
 `AZURE_MCP_COLLECT_TELEMETRY=false` in the environment that starts Copilot.
 
@@ -336,8 +336,8 @@ must survive waits and be rechecked at terminal dispatch.
 
 The authoritative [shared pin](skills/_shared/governance-upstream-pin.json)
 uses `agent-governance-toolkit-core==5.0.0` (not the old umbrella installer),
-ACS `0.3.1b0`, Agent Hooks `0.1.0a5`, MAF core `1.14.0`, Foundry `1.11.0`,
-hosting `1.0.0b260813`, OPA `1.18.2`. Preview/alpha integrations and explicit
+ACS `0.3.1b1`, Agent Hooks `0.1.0a5`, MAF core `1.22.0`, Foundry `1.14.1`,
+hosting `1.0.0b261015`, OPA `1.18.2`. Preview/alpha integrations and explicit
 experimental defaults require review. The immutable official runtime is not
 patched: the corrected CTK **test-only oracle** covers 47 declared vectors;
 four incremental-output vectors are undeclared, not “51 passed”.

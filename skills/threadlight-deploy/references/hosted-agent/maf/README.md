@@ -1,4 +1,4 @@
-> **Threadlight-owned reference.** Threadlight-owned Microsoft Agent Framework (MAF) hosted-agent contract. The official [microsoft-foundry deploy guidance](https://github.com/microsoft/azure-skills/blob/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/deploy/deploy.md) is the authority for `azd` deploy of hosted agents; this reference covers only what it does not: the native-SDK create-definition, env-var contract, `create_version` dedup trap, capability-host gating and the MAF ResponsesHostServer runtime.
+> **Threadlight-owned reference.** Threadlight-owned Microsoft Agent Framework (MAF) hosted-agent contract. The official [microsoft-foundry deploy guidance](https://github.com/microsoft/azure-skills/blob/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/deploy/deploy.md) is the authority for `azd` deploy of hosted agents; this reference covers only what it does not: the native-SDK create-definition, env-var contract, `create_version` dedup trap, capability-host gating and the MAF ResponsesHostServer runtime.
 >
 > Provenance: ported from `aiappsgbb/awesome-gbb@7f1de882` `skills/foundry-hosted-agents/SKILL.md (+ references/)` (MIT License, Copyright (c) 2026 AI Global Black Belts — Microsoft). See [PROVENANCE.md](PROVENANCE.md). Sibling-skill names were rewritten to Threadlight or official `azure-skills` equivalents; skills without a mapping remain residual awesome-gbb names (see `skills/_shared/skill-dependencies.json`).
 
@@ -11,17 +11,17 @@ surface — see [§ Preview appendix: source-code deploy](#preview-appendix-sour
 for that path in isolation. Covers the `Agent` + `FoundryChatClient` +
 `ResponsesHostServer` (MAF) variant exclusively.
 
-> **✅ Core 1.14.0 is the current dependency stack.** Use the canonical pins in
-> this skill (`agent-framework-core~=1.14.0`, `agent-framework-foundry~=1.11.0`,
-> `agent-framework-foundry-hosting==1.0.0b260813`) for new hosted-agent work and
-> refreshes.
+> **✅ Core 1.22.0 is the current dependency stack.** Use the canonical pins in
+> this skill (`agent-framework-core~=1.22.0`, `agent-framework-foundry~=1.14.1`,
+> `agent-framework-foundry-hosting==1.0.0b261015`, `agent-framework-openai==1.16.0`)
+> for new hosted-agent work and refreshes.
 >
 > `MAF 1.8.0` matters here only as the historical feature boundary where the
 > caller-side `agent_framework.foundry.FoundryAgent(timeout=...)` knob landed
 > (overrides the OpenAI-SDK 5s connect / 600s total defaults) — see
 > [§ MAF 1.8.0 update](#maf-180-update-june-2026).
 >
-> If you are still on 1.3.x, upgrade directly to current 1.14.0 and absorb the
+> If you are still on 1.3.x, upgrade directly to current 1.22.0 and absorb the
 > 1.4.0 breaking changes below plus the 1.6.0 telemetry bundling and the 1.8.0
 > timeout knob in one pass.
 
@@ -80,10 +80,10 @@ operator-collected observations. It performs no Azure calls or repairs.
 | Private Standard/BYO | Verify the account host/subnet and project host with the selected existing BYO connection names. Preserve hosts, connections and stores. |
 
 For a missing Basic project host, stop and request explicit authorization to use
-only the [existing project-host module](https://github.com/microsoft/azure-skills/tree/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry).
+only the [existing project-host module](https://github.com/microsoft/azure-skills/tree/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry).
 An unreadable inventory is not absence. A failed, incompatible or BYO host is
 not permission to recreate it; use
-[`microsoft-foundry`](https://github.com/microsoft/azure-skills/tree/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry) to inspect.
+[`microsoft-foundry`](https://github.com/microsoft/azure-skills/tree/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry) to inspect.
 `azd deploy` against a pre-existing project does not certify these prerequisites.
 
 The gate also checks project/model scope, actual operator/runtime-path evidence,
@@ -405,7 +405,7 @@ apply HTTP-layer transport timeouts on the underlying client instead.
 > **See also (MAF 1.8.0, experimental):**
 > - `AgentFileStore` — new abstract base class for agent file-management
 >   backends. Re-exported as `from agent_framework import AgentFileStore`.
->   Concrete implementations + usage patterns live in [`foundry-memory`](https://github.com/microsoft/azure-skills/blob/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/references/tools/prompt-agent/tool-memory.md) and
+>   Concrete implementations + usage patterns live in [`foundry-memory`](https://github.com/microsoft/azure-skills/blob/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/references/tools/prompt-agent/tool-memory.md) and
 >   `microsoft-foundry`. NOT consumed by the hosted-agents runtime patterns
 >   documented in this skill.
 
@@ -422,7 +422,7 @@ sed -i.bak 's/"agent-framework-foundry-hosting[^"]*"/"agent-framework-foundry-ho
 
 Historical note: this recipe used an exact alpha pin because PEP 440
 compatible-release syntax could drift to a later pre-release. It is not
-current guidance; current operators must use the exact beta `agent-framework-foundry-hosting==1.0.0b260813`
+current guidance; current operators must use the exact beta `agent-framework-foundry-hosting==1.0.0b261015`
 from the canonical
 [`references/python/pyproject.toml`](references/python/pyproject.toml).
 
@@ -461,7 +461,7 @@ from the canonical
 > - **Agent guardrails** (content-safety toggle), **Optimizer**,
 >   and **Memory** remain preview surfaces layered on
 >   top of the GA hosted-agent runtime — see their owning skills
->   ([`foundry-memory`](https://github.com/microsoft/azure-skills/blob/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/references/tools/prompt-agent/tool-memory.md)) for details; this skill does
+>   ([`foundry-memory`](https://github.com/microsoft/azure-skills/blob/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/references/tools/prompt-agent/tool-memory.md)) for details; this skill does
 >   not restate their contracts.
 > - **Routines** is a GA service with a Python `beta.routines` client surface.
 >   See `microsoft-foundry` for client versions, trigger/delivery evidence and
@@ -1238,23 +1238,29 @@ You have a `save_report` tool for generating downloadable files:
 > **🔴 DO NOT** install the `agent-framework` meta-package with `>=` or let
 > this stack float transitively. Pin the direct consumer set:
 > ```
-> agent-framework-core~=1.14.0
-> agent-framework-foundry~=1.11.0
-> agent-framework-foundry-hosting==1.0.0b260813
+> agent-framework-core~=1.22.0
+> agent-framework-foundry~=1.14.1
+> agent-framework-foundry-hosting==1.0.0b261015
+> agent-framework-openai==1.16.0
 > azure-ai-agentserver-core==2.3.0
 > azure-ai-agentserver-responses==2.4.0
 > azure-ai-agentserver-invocations==1.3.0
 > azure-ai-projects~=2.3.0
 > azure-identity~=1.25.3
-> mcp~=1.29.0
+> mcp~=1.30.0
 > python-dotenv~=1.2.2
 > ```
-> `agent-framework-foundry~=1.11.0` requires
-> `azure-ai-projects>=2.2,<2.4`, so this hosted-agent stack deliberately
-> pins `azure-ai-projects~=2.3.0` as a direct dependency. Do not
-> independently bump one package. The hosting package is the current beta
-> pre-release and stays pinned exact at `==1.0.0b260813`; MCP remains on
-> `~=1.29.0` because hosting still requires `mcp<2`. The hosting beta
+> `agent-framework-foundry~=1.14.1` accepts `azure-ai-projects>=2.2,<2.8`;
+> this stack keeps `azure-ai-projects~=2.3.0` as a direct dependency because
+> the governance hosted lifecycle and the safe-check collector are validated
+> against the 2.3.0 wire contract (and 2.5+ requires `openai>=3`). Do not
+> independently bump one package. The hosting package is a beta
+> pre-release pinned exact at `==1.0.0b261015`, the last beta that still
+> requires `mcp<2`, so MCP stays on `~=1.30.0`. `agent-framework-openai` is
+> pinned at `1.16.0`: 1.17+ re-sends each finished function call with
+> `merge_mode="replace"`, which hosting before `1.0.0b261208` appends to the
+> streamed arguments (duplicated JSON). openai 3, mcp 2, Foundry 2.0 and
+> hosting `1.0.0b261208` move together as one later upgrade. The hosting beta
 > accepts the GA Agent Server line: core `2.3.0`, Responses `2.4.0` and
 > Invocations `1.3.0` (the line the Foundry long-running/resilient Responses
 > features target). Pin all three directly and exactly so a minor release cannot
@@ -1264,21 +1270,21 @@ You have a `save_report` tool for generating downloadable files:
 
 > 🚨 **READ FIRST.** Five pyproject mistakes silently break this stack:
 >
-> 1. **`agent-framework>=1.14.0` meta-package** — non-deterministic transitive resolution; resolves differently across uv versions. **DO** pin `agent-framework-core` and `agent-framework-foundry` individually.
-> 2. **Floating Agent Server packages** — hosting `b260813` only declares lower bounds (core/responses `>=2.1.0b1`, invocations `>=1.1.0b1`). Pin the GA line `azure-ai-agentserver-core==2.3.0`, `azure-ai-agentserver-responses==2.4.0` and `azure-ai-agentserver-invocations==1.3.0` directly and exactly so a minor release cannot silently change fresh container builds.
-> 3. **`agent-framework-core[mcp]` extra** — that extra **does NOT exist**. `MCPStreamableHTTPTool` / `MCPSseTool` / `MCPStdioTool` are top-level exports of `agent_framework`; the bare `agent-framework-core~=1.14.0` pin already includes them. Writing `[mcp]` produces a uv warning but does NOT fail resolution, so the pyproject can ship looking "MCP-ready" while operators chase phantom problems.
-> 4. **Floating or transitive `azure-ai-projects`** — `agent-framework-foundry~=1.11.0` requires `azure-ai-projects>=2.2,<2.4`, and this skill depends on the stable `project.agents.update_details` surface available in `~=2.3.0`. Pin `azure-ai-projects~=2.3.0` directly in every hosted-agent `pyproject.toml`; do not bump it independently of the Foundry package.
-> 5. **Missing `mcp`** — `agent_framework_foundry_hosting._responses` imports `from mcp import McpError` at module-load time, so the container crashes at startup with `ModuleNotFoundError: No module named 'mcp'` even when no MCP tool is wired. The platform surfaces this as `session_not_ready` after a ~60 s timeout, so diagnosis cost is high. Pin `mcp~=1.29.0` in **every** hosted-agent `pyproject.toml` because the current beta hosting package still requires `mcp<2`.
+> 1. **`agent-framework>=1.22.0` meta-package** — non-deterministic transitive resolution; resolves differently across uv versions. **DO** pin `agent-framework-core` and `agent-framework-foundry` individually.
+> 2. **Floating Agent Server packages** — hosting `b261015` only declares lower bounds (core/responses `>=2.1.0b1`, invocations `>=1.1.0b1`). Pin the GA line `azure-ai-agentserver-core==2.3.0`, `azure-ai-agentserver-responses==2.4.0` and `azure-ai-agentserver-invocations==1.3.0` directly and exactly so a minor release cannot silently change fresh container builds.
+> 3. **`agent-framework-core[mcp]` extra** — that extra **does NOT exist**. `MCPStreamableHTTPTool` / `MCPSseTool` / `MCPStdioTool` are top-level exports of `agent_framework`; the bare `agent-framework-core~=1.22.0` pin already includes them. Writing `[mcp]` produces a uv warning but does NOT fail resolution, so the pyproject can ship looking "MCP-ready" while operators chase phantom problems.
+> 4. **Floating or transitive `azure-ai-projects`** — the hosted lifecycle is validated on 2.3.0 and 2.5+ requires `openai>=3`, so this skill pins `~=2.3.0` and depends on the stable `project.agents.update_details` surface available in `~=2.3.0`. Pin `azure-ai-projects~=2.3.0` directly in every hosted-agent `pyproject.toml`; do not bump it independently of the Foundry package.
+> 5. **Missing `mcp`** — `agent_framework_foundry_hosting._responses` imports `from mcp import McpError` at module-load time, so the container crashes at startup with `ModuleNotFoundError: No module named 'mcp'` even when no MCP tool is wired. The platform surfaces this as `session_not_ready` after a ~60 s timeout, so diagnosis cost is high. Pin `mcp~=1.30.0` in **every** hosted-agent `pyproject.toml` because the current beta hosting package still requires `mcp<2`.
 
-> **MUST:** Copy verbatim from [`references/python/pyproject.toml`](references/python/pyproject.toml). Do NOT redefine inline — the validator enforces single-source-of-truth. That file pins `agent-framework-core~=1.14.0`, `agent-framework-foundry~=1.11.0`, the beta hosting at exact `==1.0.0b260813`, Agent Server core `==2.3.0`, responses `==2.4.0`, invocations `==1.3.0` (GA), direct `azure-ai-projects~=2.3.0` (because Foundry 1.11.0 requires `>=2.2,<2.4`), `azure-identity~=1.25.3`, `mcp~=1.29.0` (mandatory — hosting still requires `mcp<2`), and `python-dotenv~=1.2.2`. The header comment captures the five pitfalls (meta-package, floating Agent Server packages, phantom `[mcp]` extra, floating `azure-ai-projects`, missing `mcp`) the file prevents.
+> **MUST:** Copy verbatim from [`references/python/pyproject.toml`](references/python/pyproject.toml). Do NOT redefine inline — the validator enforces single-source-of-truth. That file pins `agent-framework-core~=1.22.0`, `agent-framework-foundry~=1.14.1`, the beta hosting at exact `==1.0.0b261015`, `agent-framework-openai==1.16.0`, Agent Server core `==2.3.0`, responses `==2.4.0`, invocations `==1.3.0` (GA), direct `azure-ai-projects~=2.3.0` (validated wire contract; 2.5+ requires openai 3), `azure-identity~=1.25.3`, `mcp~=1.30.0` (mandatory — hosting still requires `mcp<2`), and `python-dotenv~=1.2.2`. The header comment captures the five pitfalls (meta-package, floating Agent Server packages, phantom `[mcp]` extra, floating `azure-ai-projects`, missing `mcp`) the file prevents.
 
-**Do NOT use `agent-framework>=1.14.0` as a meta-package.** The meta-package's transitive
-resolution is non-deterministic across uv versions. Pin `agent-framework-core~=1.14.0`,
-`agent-framework-foundry~=1.11.0`, and direct `azure-ai-projects~=2.3.0` instead. Do not
-independently bump the Foundry and Projects packages: `agent-framework-foundry~=1.11.0`
-requires `azure-ai-projects>=2.2,<2.4`, and this skill uses the stable 2.3 line for
+**Do NOT use `agent-framework>=1.22.0` as a meta-package.** The meta-package's transitive
+resolution is non-deterministic across uv versions. Pin `agent-framework-core~=1.22.0`,
+`agent-framework-foundry~=1.14.1`, and direct `azure-ai-projects~=2.3.0` instead. Do not
+independently bump the Foundry and Projects packages: the hosted lifecycle is validated on
+`azure-ai-projects` 2.3.0 (2.5+ requires `openai>=3`), and this skill uses the stable 2.3 line for
 `project.agents.update_details`. Pin the beta hosting package by exact version
-`==1.0.0b260813` — pre-release cap math doesn't survive across beta boundaries, so `~=`
+`==1.0.0b261015` — pre-release cap math doesn't survive across beta boundaries, so `~=`
 would silently jump to a later beta (this is a recurring policy bug in this skill's own
 pin-validation script — see [`references/upstream-pin.md`](references/upstream-pin.md)
 for the fix).
@@ -1294,22 +1300,22 @@ version conflicts.
 - **Add** exact GA Agent Server pins: core `==2.3.0`, responses `==2.4.0`,
   invocations `==1.3.0`. Hosting only declares lower bounds; the exact direct pins
   prevent a minor release from silently changing fresh container builds.
-- **Add** explicit direct `azure-ai-projects~=2.3.0` — **mandatory**, not transitive. `agent-framework-foundry~=1.11.0`
-  requires `azure-ai-projects>=2.2,<2.4`, and this stack uses the stable 2.3 line for
+- **Add** explicit direct `azure-ai-projects~=2.3.0` — **mandatory**, not transitive. The hosted
+  lifecycle is validated on 2.3.0 (2.5+ requires `openai>=3`), and this stack uses the stable 2.3 line for
   `project.agents.update_details`. Do not let it float via transitive resolution or bump it
   independently of the Foundry package.
-- **Add** explicit `mcp~=1.29.0` — **mandatory**, not conditional. `agent_framework_foundry_hosting._responses`
+- **Add** explicit `mcp~=1.30.0` — **mandatory**, not conditional. `agent_framework_foundry_hosting._responses`
   imports `from mcp import McpError` unconditionally (module-level), so the container crashes
   at startup with `ModuleNotFoundError: No module named 'mcp'` even when the agent uses no MCP
   tools. The platform surfaces this as `session_not_ready` after a ~60 s timeout (not as an
   import error), so the diagnosis cost is high — pin `mcp` in **every** hosted-agent
-  `pyproject.toml`. Verified on `agent-framework-foundry-hosting==1.0.0b260813`; the current
-  beta hosting package still requires `mcp<2`.
+  `pyproject.toml`. Verified on `agent-framework-foundry-hosting==1.0.0b260813` and
+  `==1.0.0b261015`; `1.0.0b261015` is the last beta that requires `mcp<2`.
 - **Do NOT write `agent-framework-core[mcp]`.** The `[mcp]` extra does NOT exist in
   `agent-framework-core` (PEP 503 / `setup.cfg` of the published wheel has no
   `[project.optional-dependencies] mcp = […]` entry). `MCPStreamableHTTPTool` /
   `MCPSseTool` / `MCPStdioTool` are **top-level exports** of `agent_framework` — pin
-  `agent-framework-core~=1.14.0` (plain, no extras) and import them with
+  `agent-framework-core~=1.22.0` (plain, no extras) and import them with
   `from agent_framework import MCPStreamableHTTPTool`. Writing the non-existent extra
   produces a uv warning but does **not** fail resolution, so a pyproject can ship looking
   "MCP-ready" while actually missing nothing (the transports are already there) — but the
@@ -1317,21 +1323,22 @@ version conflicts.
 - **Include** `[tool.setuptools] packages = []` for clean uv resolution.
 
 **`prerelease = "if-necessary-or-explicit"` is correct** — packages with explicit
-prerelease markers (e.g. `==1.0.0b260813`) resolve to prereleases; everything else
+prerelease markers (e.g. `==1.0.0b261015`) resolve to prereleases; everything else
 stays GA. Do NOT use `"allow"` — it can pull an unpinned beta `azure-identity`.
 
 ### Dependency Chain (verified on PyPI)
 
 | Package | Version | Type | Pulls in |
 |---------|---------|------|----------|
-| `agent-framework-core` | 1.14.0 | ✅ Stable | pydantic, opentelemetry-api (instrumentation enabled by default) |
-| `agent-framework-foundry` | 1.11.0 | ✅ Stable | core, openai, azure-ai-projects (`>=2.2,<2.4`) |
-| `agent-framework-foundry-hosting` | 1.0.0b260813 | ⚠️ Beta (pinned exact) | Accepts the GA Agent Server line below |
+| `agent-framework-core` | 1.22.0 | ✅ Stable | pydantic, opentelemetry-api (instrumentation enabled by default) |
+| `agent-framework-foundry` | 1.14.1 | ✅ Stable | core, agent-framework-openai, azure-ai-projects (`>=2.2,<2.8`) |
+| `agent-framework-openai` | 1.16.0 | ✅ Stable (direct pin) | openai 2.x; held below 1.17 until hosting `1.0.0b261208` |
+| `agent-framework-foundry-hosting` | 1.0.0b261015 | ⚠️ Beta (pinned exact) | Accepts the GA Agent Server line below |
 | `azure-ai-agentserver-core` | 2.3.0 | ✅ GA (pinned exact) | Pulls **microsoft-opentelemetry** (bundles all OTel instrumentors + exporters) |
 | `azure-ai-agentserver-responses` | 2.4.0 | ✅ GA (pinned exact) | Hosted Responses protocol, including the resilient background options |
 | `azure-ai-agentserver-invocations` | 1.3.0 | ✅ GA (pinned exact) | Same GA line as core (`>=2.3.0,<3.0.0`) |
-| `azure-ai-projects` | 2.3.0 | ✅ Stable (direct pin) | Stable `project.agents.update_details`; deliberately held below 2.4 to stay aligned with `agent-framework-foundry` 1.11.0 |
-| `mcp` | 1.29.0 | ✅ Stable | **Required by every hosted agent** — `agent_framework_foundry_hosting._responses` imports `from mcp import McpError` unconditionally, even when no MCP tools are used. Hosting still requires `mcp<2` |
+| `azure-ai-projects` | 2.3.0 | ✅ Stable (direct pin) | Stable `project.agents.update_details`; the validated hosted-lifecycle wire contract (2.5+ requires openai 3) |
+| `mcp` | 1.30.0 | ✅ Stable | **Required by every hosted agent** — `agent_framework_foundry_hosting._responses` imports `from mcp import McpError` unconditionally, even when no MCP tools are used. Hosting still requires `mcp<2` |
 | `azure-identity` | 1.25.3 | ✅ Stable | |
 | `python-dotenv` | 1.2.2 | ✅ Stable | `.env` parity for local/container env loading |
 
@@ -2046,7 +2053,7 @@ unique build stamp.
   Split on agent version first; after promotion, do a separate model
   rollout.
 - **Pair the canary phase with continuous evaluation** — see the official
-  microsoft-foundry [`foundry-agent/observe/references/continuous-eval.md`](https://github.com/microsoft/azure-skills/tree/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/observe/references/continuous-eval.md). The eval runner's
+  microsoft-foundry [`foundry-agent/observe/references/continuous-eval.md`](https://github.com/microsoft/azure-skills/tree/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/observe/references/continuous-eval.md). The eval runner's
   per-response sampling naturally surfaces v2 quality regressions
   within the canary window.
 - **ACA-side rollout primitives (revisions, ingress weighting) do NOT

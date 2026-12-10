@@ -91,7 +91,7 @@ def test_maf_gateway_generate_stage_bind_preserves_responses_and_remote_policy(t
     assert (agent / "vendor/control-plane/bootstrap.py").exists()
     assert "./vendor/gateway" not in (agent / "Dockerfile").read_text()
     dependencies = tomllib.loads((agent / "pyproject.toml").read_text())["project"]["dependencies"]
-    assert "agent-framework-core==1.14.0" in dependencies
+    assert "agent-framework-core==1.22.0" in dependencies
     assert not any(dep.startswith("github-copilot-sdk") for dep in dependencies)
     agent_before = snapshot(agent)
     staged = stage(generator, data)

@@ -1,7 +1,7 @@
 {
   "repository": "microsoft/azure-skills",
-  "tag": "v1.2.113",
-  "commit": "3c89228484f4a9241d255ec7c703976d13277c2d",
+  "tag": "v1.2.147",
+  "commit": "dae32bf509b6aa2f96101d38614fffbc2fe14fed",
   "path": ".github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/deploy/deploy.md",
-  "sha256": "c44eecde5f0e161592a51e2f38e5b13e45897e5dee16c47212bbe5414971cb71"
+  "sha256": "00afc86a4b1c252f08ab804bce9bce8302afcce8fa6c2e0aad715abb5c151856"
 }

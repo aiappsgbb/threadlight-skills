@@ -6,16 +6,16 @@
   },
   "acs": {
     "distribution": "agent-control-specification",
-    "version": "0.3.1b0"
+    "version": "0.3.1b1"
   },
   "agent_hooks": {
     "distribution": "agent-hooks-sdk",
     "version": "0.1.0a5"
   },
   "maf": {
-    "agent-framework-core": "1.14.0",
-    "agent-framework-foundry": "1.11.0",
-    "agent-framework-foundry-hosting": "1.0.0b260813"
+    "agent-framework-core": "1.22.0",
+    "agent-framework-foundry": "1.14.1",
+    "agent-framework-foundry-hosting": "1.0.0b261015"
   },
   "opa": {
     "version": "1.18.2",
@@ -27,24 +27,24 @@
       "sha256": "6f8494c5ada3d5824f90e56d5e450f8ca6fba9759c107f077bdc0c87b7c496d2"
     },
     "agent-control-specification": {
-      "filename": "agent_control_specification-0.3.1b0-cp311-abi3-manylinux_2_28_x86_64.whl",
-      "sha256": "c45ffb572f42247e4c9317539cddbab3eb9009bfce3eccc865fdc764760c60c7"
+      "filename": "agent_control_specification-0.3.1b1-cp311-abi3-manylinux_2_28_x86_64.whl",
+      "sha256": "a0eea57016fc4cf3c620d92b81ad8c7b1376aa2865991a561ea6a427cb1451be"
     },
     "agent-hooks-sdk": {
       "filename": "agent_hooks_sdk-0.1.0a5-cp310-abi3-manylinux_2_28_x86_64.whl",
       "sha256": "a4b53cce9dabf1ee8ffffa4b5f6c6d34d269daa699d468e49fad286f0070d23f"
     },
     "agent-framework-core": {
-      "filename": "agent_framework_core-1.14.0-py3-none-any.whl",
-      "sha256": "0d161490bb26bde185dd325fcdbb3b109d85e91076ef6ed5df118c4e5f715cba"
+      "filename": "agent_framework_core-1.22.0-py3-none-any.whl",
+      "sha256": "df3b74962a32e81139cb4f5ead9c64d42f850a9a92145e1b569eeeb2302d6c50"
     },
     "agent-framework-foundry": {
-      "filename": "agent_framework_foundry-1.11.0-py3-none-any.whl",
-      "sha256": "6750b01927ec6350a084d7bc71a5edb01e4ecec97e9c87cf593e8c6c72b6ddb2"
+      "filename": "agent_framework_foundry-1.14.1-py3-none-any.whl",
+      "sha256": "1ccb9346235567b6db356d6d037211815f060070d3a27d6d52467209bb75449d"
     },
     "agent-framework-foundry-hosting": {
-      "filename": "agent_framework_foundry_hosting-1.0.0b260813-py3-none-any.whl",
-      "sha256": "d822ea0f4a1151a7d43d281da9a2141cac8dbcd5810e60afe2b315ee1a815d33"
+      "filename": "agent_framework_foundry_hosting-1.0.0b261015-py3-none-any.whl",
+      "sha256": "d917ac8ce7f65aefda1130319c445c3be38406fd168e9a6245e73cc489715703"
     }
   },
   "safe_reference": {

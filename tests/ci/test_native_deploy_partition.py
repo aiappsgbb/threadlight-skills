@@ -45,7 +45,7 @@ def test_copilot_sdk_lanes_are_isolated_and_both_required_in_ci():
     lines = next(n for n in runner.body if isinstance(n, ast.Assign)
                  and any(getattr(t, "id", "") == "COPILOT_SDK_LINES" for t in n.targets))
     assert ast.literal_eval(lines.value) == {"v1": ("github-copilot-sdk", "1.0.1"),
-                                             "v2": ("microsoft-copilot-sdk", "2.0.1")}
+                                             "v2": ("microsoft-copilot-sdk", "2.0.6")}
     text = (ROOT / "scripts/ci/run-governance-pin-tests.py").read_text()
     assert '"github-copilot-sdk==1.0.1"' not in text, "pins come from COPILOT_SDK_LINES only"
     required = _constant_set(runner, "COPILOT_V2_REQUIRED_CASES")

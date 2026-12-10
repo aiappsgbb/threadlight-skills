@@ -398,15 +398,15 @@ def test_pilot_model_overrides_are_inputs_exported_only_when_set():
 
 
 def test_quickstart_install_is_constrained_against_maf_extra_drift():
-    # agent-framework 1.13 pulls agent-framework-core[all]; its unpinned extras
-    # (e.g. agent-framework-azurefunctions 1.0.0 needs core>=1.19) broke the
-    # e2e install. The constraints pin the set from the last green e2e run.
+    # The constraints are a resolved lock of quickstart[aoai]; since 0.1.3 the
+    # quickstart depends on the MAF packages it imports, not core[all].
     doc = yaml.safe_load(WORKFLOW.read_text())
     step = next(s for j in doc["jobs"].values() for s in j.get("steps", [])
                 if s.get("name") == "Install threadlight_quickstart [aoai]")
     assert "-c \"${{ github.workspace }}/skills/threadlight-local-test/references/quickstart/constraints.txt\"" in step["run"]
     pins = (REPO_ROOT / "skills/threadlight-local-test/references/quickstart/constraints.txt").read_text()
-    assert "agent-framework-core==1.13.0" in pins and "agent-framework-azurefunctions==1.0.0b260730" in pins
+    assert "agent-framework-core==1.22.0" in pins
+    assert "agent-framework-azurefunctions" not in pins, "the quickstart no longer pulls agent-framework-core[all]"
 
 
 def test_pattern0_gate_greps_markers_the_quickstart_actually_prints():

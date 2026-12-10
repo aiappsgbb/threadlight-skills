@@ -57,8 +57,9 @@ async def _stream_response(agent, prompt: str, placeholder, pending_out: list | 
     """
     chunks: list[str] = []
     updates: list = []
+    session = agent.create_session()
     try:
-        async for update in agent.run(prompt, stream=True):
+        async for update in agent.run(prompt, stream=True, session=session):
             updates.append(update)
             text = getattr(update, "text", None) or ""
             if text:
@@ -69,7 +70,7 @@ async def _stream_response(agent, prompt: str, placeholder, pending_out: list | 
         msg = f"_error: {type(exc).__name__}: {exc}_"
         placeholder.markdown(msg)
         if pending_out is not None:
-            pending = pending_from_error(prompt, updates, exc)
+            pending = pending_from_error(prompt, updates, exc, session=session)
             if pending is not None:
                 pending_out.append(pending)
         return msg

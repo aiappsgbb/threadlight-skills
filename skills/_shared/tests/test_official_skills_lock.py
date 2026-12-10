@@ -205,10 +205,10 @@ def _verify_module():
 
 def test_lock_pins_the_current_marketplace_release():
     lock = load(LOCK)
-    assert (lock["tag"], lock["commit"]) == ("v1.2.113", "3c89228484f4a9241d255ec7c703976d13277c2d")
+    assert (lock["tag"], lock["commit"]) == ("v1.2.147", "dae32bf509b6aa2f96101d38614fffbc2fe14fed")
     versions = {name: plugin["version"] for name, plugin in lock["plugins"].items()}
-    assert versions == {"azure@azure-skills": "1.2.113", "azure-cost@azure-skills": "1.0.18",
-                        "foundry-iq-skills@azure-skills": "0.2.8"}
+    assert versions == {"azure@azure-skills": "1.2.147", "azure-cost@azure-skills": "1.0.30",
+                        "foundry-iq-skills@azure-skills": "0.3.8"}
 
 
 def test_build_lock_regenerates_from_fetched_content_not_hand_edits():

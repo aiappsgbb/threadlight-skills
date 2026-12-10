@@ -1245,13 +1245,13 @@ def test_shared_upstream_pin_exact_values():
         "agt": {"distribution": "agent-governance-toolkit-core", "version": "5.0.0"},
         "acs": {
             "distribution": "agent-control-specification",
-            "version": "0.3.1b0",
+            "version": "0.3.1b1",
         },
         "agent_hooks": {"distribution": "agent-hooks-sdk", "version": "0.1.0a5"},
         "maf": {
-            "agent-framework-core": "1.14.0",
-            "agent-framework-foundry": "1.11.0",
-            "agent-framework-foundry-hosting": "1.0.0b260813",
+            "agent-framework-core": "1.22.0",
+            "agent-framework-foundry": "1.14.1",
+            "agent-framework-foundry-hosting": "1.0.0b261015",
         },
         "opa": {
             "version": "1.18.2",

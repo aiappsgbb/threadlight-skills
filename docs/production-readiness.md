@@ -109,8 +109,8 @@ registered ACA control-plane/gateway services use Cosmos, Blob, Key Vault and
 separate publisher, verifier, workload and downstream UAMI permissions.
 
 Use the [shared published pins](../skills/_shared/governance-upstream-pin.json):
-`agent-governance-toolkit-core==5.0.0`, ACS `0.3.1b0`, Agent Hooks `0.1.0a5`,
-MAF core `1.14.0`, Foundry `1.11.0`, hosting `1.0.0b260813`, OPA `1.18.2`.
+`agent-governance-toolkit-core==5.0.0`, ACS `0.3.1b1`, Agent Hooks `0.1.0a5`,
+MAF core `1.22.0`, Foundry `1.14.1`, hosting `1.0.0b261015`, OPA `1.18.2`.
 Preview/alpha integrations and experimental defaults are explicit, not GA
 guarantees. Only the CTK test oracle is corrected; the official execution SDK is
 unmodified. **47 declared vectors**, four undeclared incremental-output vectors;
@@ -579,7 +579,7 @@ Brownfield or regulated estate with an **existing APIM**, NetSec-controlled **VN
 
 **Right when** the customer's NetSec team owns the perimeter and the pilot has to slot in behind it. The skill scores against that perimeter's contract (private endpoints, allowlists, JWT validation) rather than Citadel's.
 
-Remediation skills: [`microsoft-foundry`](https://github.com/microsoft/azure-skills/tree/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry), [`threadlight-deploy/references/hosted-agent/maf`](../skills/threadlight-deploy/references/hosted-agent/maf/README.md), [`threadlight-tenant-isolation`](../skills/threadlight-tenant-isolation/SKILL.md).
+Remediation skills: [`microsoft-foundry`](https://github.com/microsoft/azure-skills/tree/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry), [`threadlight-deploy/references/hosted-agent/maf`](../skills/threadlight-deploy/references/hosted-agent/maf/README.md), [`threadlight-tenant-isolation`](../skills/threadlight-tenant-isolation/SKILL.md).
 
 > **Hybrid is supported.** `--target hybrid` runs Citadel checks where applicable and native selected runtime-enforcement checks (CLI target `agt`) where Citadel artefacts are missing. Useful for pilots mid-uplift.
 

@@ -760,8 +760,8 @@ isodate==0.7.2 \
     # via
     #   azure-ai-agentserver-core
     #   msrest
-microsoft-copilot-sdk==2.0.1 \
-    --hash=sha256:beb3a37d64947700b39761187409cf2104e711328db517e3d070837da89e6a77
+microsoft-copilot-sdk==2.0.6 \
+    --hash=sha256:ca9b6fcdd34a65c03f5ba4d50b8375607243e4822f89fa781c726ca40992483f
     # via -r agent.in
 microsoft-opentelemetry==1.6.0 \
     --hash=sha256:6c328cff0330ca4909c790900abd2bd80a62a6a840b83388864592a4c796beae \

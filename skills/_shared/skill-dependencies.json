@@ -12,8 +12,8 @@
       "/plugin marketplace add microsoft/azure-skills",
       "/plugin install azure@azure-skills"
     ],
-    "tag": "v1.2.113",
-    "commit": "3c89228484f4a9241d255ec7c703976d13277c2d",
+    "tag": "v1.2.147",
+    "commit": "dae32bf509b6aa2f96101d38614fffbc2fe14fed",
     "plugin_root": ".github/plugins/azure-skills",
     "paths_relative_to": "<plugin_root>/skills/<skill>/",
     "fallbacks": {
@@ -163,8 +163,8 @@
       "display_label": "GBB pattern, not a Microsoft product skill",
       "exception": {
         "reason": "Agent Framework harness (create_harness_agent) workflow is not covered.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "v1.2.113 skills/: 'create_harness_agent' 0 files. 'Agent Framework' appears in 8 files as a hosted-agent SDK choice (e.g. create/references/use-toolbox-in-hosted-agent.md, toolbox/toolbox.md). The new create-managed-harness.md covers the Foundry-managed Copilot harness (harness.type microsoft_copilot_preview), a Prompt Agent variant, not the Agent Framework create_harness_agent local harness/test loop."
+        "official_tag_checked": "v1.2.147",
+        "observation": "v1.2.147 skills/: 'create_harness_agent' 0 files. 'Agent Framework' appears in 10 files (case-insensitive) as a hosted-agent SDK choice (e.g. create/references/use-toolbox-in-hosted-agent.md, toolbox/toolbox.md). create-managed-harness.md covers the Foundry-managed Copilot harness (harness.type microsoft_copilot_preview), a Prompt Agent variant, not the Agent Framework create_harness_agent local harness/test loop."
       }
     },
     "auto-demo-producer": {
@@ -195,7 +195,7 @@
           ]
         }
       ],
-      "threadlight_owned_gap": "The composable Bicep module catalog that threadlight-deploy Phase 6 reads has no official equivalent (v1.2.113 azure-prepare/references/recipes/bicep has only README.md and patterns.md); it is ported to skills/threadlight-deploy/references/azd-modules.",
+      "threadlight_owned_gap": "The composable Bicep module catalog that threadlight-deploy Phase 6 reads has no official equivalent (v1.2.147 azure-prepare/references/recipes/bicep has only README.md and patterns.md); it is ported to skills/threadlight-deploy/references/azd-modules.",
       "note": "Ported reference, not a skill: azure-prepare / azure-validate / azure-deploy remain the default azd route.",
       "threadlight_target": "skills/threadlight-deploy/references/azd-modules",
       "provenance": "awesome-gbb@7f1de882 (MIT)"
@@ -205,8 +205,8 @@
       "display_label": "GBB pattern, not a Microsoft product skill",
       "exception": {
         "reason": "Backup readiness assessment workflow is not covered.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "v1.2.113: backup appears only as azqr remediation (azure-compliance/references/azqr-remediation-patterns.md:167) and generic mentions; azure-reliability is Functions/App Service only."
+        "official_tag_checked": "v1.2.147",
+        "observation": "v1.2.147: backup appears only as azqr remediation (azure-compliance/references/azqr-remediation-patterns.md:167) and generic mentions; azure-reliability is Functions/App Service only."
       },
       "official_partial": [
         {
@@ -225,8 +225,8 @@
       "display_label": "GBB pattern, not a Microsoft product skill",
       "exception": {
         "reason": "Alert-rule baseline workflow is not covered.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "git grep at v1.2.113 skills/: 'action group|metric alert' 0 files, 'alert rule' 0 files."
+        "official_tag_checked": "v1.2.147",
+        "observation": "git grep at v1.2.147 skills/: 'action group|metric alert' 0 files, 'alert rule' 0 files."
       },
       "official_partial": [
         {
@@ -255,8 +255,8 @@
       "display_label": "GBB pattern, not a Microsoft product skill",
       "exception": {
         "reason": "Azure SRE Agent workflow has no product skill in the azure plugin.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "git grep at v1.2.113 skills/: 'SRE Agent' 3 files, all AKS MCP authentication notes (azure-diagnostics/troubleshooting/aks/references/aks-mcp.md, azure-kubernetes-automatic-readiness); no SRE Agent setup or operations workflow."
+        "official_tag_checked": "v1.2.147",
+        "observation": "git grep at v1.2.147 skills/: 'SRE Agent' 3 files, all AKS MCP authentication notes (azure-diagnostics/troubleshooting/aks/references/aks-mcp.md, azure-kubernetes-automatic-readiness); no SRE Agent setup or operations workflow."
       },
       "upstream_todo": {
         "draft": "learn-ops-knowledge",
@@ -270,8 +270,8 @@
       "provenance": "awesome-gbb@7f1de882 (MIT)",
       "exception": {
         "reason": "Per-tenant Azure CLI isolation is an operator-safety convention, not a product workflow.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "git grep at v1.2.113 skills/: 'AZURE_CONFIG_DIR' 0 files."
+        "official_tag_checked": "v1.2.147",
+        "observation": "git grep at v1.2.147 skills/: 'AZURE_CONFIG_DIR' 0 files."
       }
     },
     "citadel-hub-deploy": {
@@ -280,8 +280,8 @@
       "provenance": "awesome-gbb@7f1de882 (MIT)",
       "exception": {
         "reason": "Citadel hub (ai-hub-gateway-solution-accelerator, citadel-v1 profiles, access contracts) has no product skill.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "git grep at v1.2.113 skills/: 'Citadel' 0 files, 'ai-hub-gateway' 0 files; azure-aigateway covers generic APIM AI gateway policies only."
+        "official_tag_checked": "v1.2.147",
+        "observation": "git grep at v1.2.147 skills/: 'Citadel' 0 files, 'ai-hub-gateway' 0 files; azure-aigateway covers generic APIM AI gateway policies only."
       },
       "official_partial": [
         {
@@ -301,8 +301,8 @@
       "provenance": "awesome-gbb@7f1de882 (MIT)",
       "exception": {
         "reason": "Hub/spoke onboarding and access-contract issuance have no product skill.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "git grep at v1.2.113 skills/: 'Citadel' 0 files; 'spoke' 5 files, generic networking (azure-ai, azure-enterprise-infra-planner, private-network intake) plus 'spoken' in voice-agent-smoke-test.md."
+        "official_tag_checked": "v1.2.147",
+        "observation": "git grep at v1.2.147 skills/: 'Citadel' 0 files; 'spoke' 4 files, generic networking (azure-enterprise-infra-planner, private-network intake) plus 'spoken' in voice-agent/prompt-and-hosted-voice-smoke-test.md."
       },
       "official_partial": [
         {
@@ -325,8 +325,8 @@
       "display_label": "GBB pattern, not a Microsoft product skill",
       "exception": {
         "reason": "Native AgentOps adoption for one agent has no product skill.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "git grep at v1.2.113 skills/: 'agentops' 0 files."
+        "official_tag_checked": "v1.2.147",
+        "observation": "git grep at v1.2.147 skills/: 'agentops' 0 files."
       }
     },
     "foundry-agt": {
@@ -335,8 +335,8 @@
       "provenance": "awesome-gbb@7f1de882 (MIT)",
       "exception": {
         "reason": "Agent Governance Toolkit / ACS policy, Agent Hooks PEP and signed bundles have no product skill.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "git grep at v1.2.113 skills/: 'Agent Governance Toolkit' 0 files; 'Agent Hooks|ACS|Rego' 0 files."
+        "official_tag_checked": "v1.2.147",
+        "observation": "git grep at v1.2.147 skills/: 'Agent Governance Toolkit' 0 files; 'Agent Hooks|Rego' 0 files; 'ACS' appears only as Azure Communication Services telephony in the voice-agent create guidance (create-voice.md, voice-agent/prompt-and-hosted-voice-settings.md)."
       }
     },
     "foundry-caphost-lifecycle": {
@@ -462,8 +462,8 @@
       "provenance": "awesome-gbb@7f1de882 (MIT)",
       "exception": {
         "reason": "MCP server hosted on Azure Container Apps with Entra auth and Foundry wiring has no product workflow.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "v1.2.113 microsoft-foundry/foundry-agent/create/references/tools/prompt-agent/tool-mcp.md:43 only lists an Azure-Samples sample as a hosting option; toolbox covers consuming MCP, not hosting it."
+        "official_tag_checked": "v1.2.147",
+        "observation": "v1.2.147 microsoft-foundry/foundry-agent/create/references/tools/prompt-agent/tool-mcp.md:43 only lists an Azure-Samples sample as a hosting option; toolbox covers consuming MCP, not hosting it."
       },
       "official_partial": [
         {
@@ -489,8 +489,8 @@
       "display_label": "GBB pattern, not a Microsoft product skill",
       "exception": {
         "reason": "Scheduled MCP/ACA job pattern has no product workflow.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "Same evidence as foundry-mcp-aca at v1.2.113; azure-prepare covers generic Container Apps only."
+        "official_tag_checked": "v1.2.147",
+        "observation": "Same evidence as foundry-mcp-aca at v1.2.147; azure-prepare covers generic Container Apps only."
       },
       "official_partial": [
         {
@@ -509,8 +509,8 @@
       "display_label": "GBB pattern, not a Microsoft product skill",
       "exception": {
         "reason": "Entra auth for self-hosted MCP servers has no product workflow.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "Same evidence as foundry-mcp-aca at v1.2.113; entra-app-registration covers app registration only."
+        "official_tag_checked": "v1.2.147",
+        "observation": "Same evidence as foundry-mcp-aca at v1.2.147; entra-app-registration covers app registration only."
       },
       "official_partial": [
         {
@@ -629,8 +629,8 @@
       "display_label": "GBB pattern, not a Microsoft product skill",
       "exception": {
         "reason": "Bot registration and Teams channel publishing are not covered.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "v1.2.113 microsoft-foundry/foundry-agent/deploy/deploy.md:164 only generates TEAMS_APP_SETUP.md for Activity-protocol agents; 'Azure Bot|bot service' 0 files."
+        "official_tag_checked": "v1.2.147",
+        "observation": "v1.2.147 microsoft-foundry/foundry-agent/deploy/deploy.md:165 only generates TEAMS_APP_SETUP.md for Activity-protocol agents; 'Azure Bot|bot service' 3 files, all LUIS retirement notes citing the Bot Service docs (azure-ai/references/api-version-retirement.md, azure-ai/references/language/clu-cqa-and-luis-migration.md, azure-ai/scripts/scan-ai-api-versions.mjs); no bot registration or Teams channel workflow."
       },
       "official_partial": [
         {
@@ -684,14 +684,14 @@
           "skill": "microsoft-foundry",
           "paths": [
             "foundry-agent/create/create-voice.md",
-            "foundry-agent/create/references/voice-agent-prompt-yaml.md",
-            "foundry-agent/create/references/voice-agent-settings.md",
-            "foundry-agent/create/references/voice-agent-smoke-test.md",
+            "foundry-agent/create/references/voice-agent/prompt-voice-yaml.md",
+            "foundry-agent/create/references/voice-agent/prompt-and-hosted-voice-settings.md",
+            "foundry-agent/create/references/voice-agent/prompt-and-hosted-voice-smoke-test.md",
             "foundry-agent/deploy/references/voice-deploy.md"
           ]
         }
       ],
-      "threadlight_owned_gap": "Threadlight's explicit voice opt-in record (agent_type: voice with voice_opt_in_source: user, voice_opt_in_evidence and preview_acknowledged) and the foundry-voice kind of the Full Foundry package gate (skills/_shared/foundry-only-agents.md, skills/_shared/foundry_package.py). The official smoke test does not validate microphone capture, STT quality, barge-in or playback (v1.2.113 voice-agent-smoke-test.md:22).",
+      "threadlight_owned_gap": "Threadlight's explicit voice opt-in record (agent_type: voice with voice_opt_in_source: user, voice_opt_in_evidence and preview_acknowledged) and the foundry-voice kind of the Full Foundry package gate (skills/_shared/foundry-only-agents.md, skills/_shared/foundry_package.py). The official smoke test does not validate microphone capture, STT quality, barge-in or playback (v1.2.147 voice-agent/prompt-and-hosted-voice-smoke-test.md:24).",
       "note": "Foundry voice agents are preview (learn.microsoft.com/azure/foundry/agents/overview). Since v1.2.98 microsoft-foundry creates, deploys and invokes Prompt Voice and Hosted Voice agents."
     },
     "foundry-voice-live": {
@@ -703,8 +703,8 @@
           "skill": "microsoft-foundry",
           "paths": [
             "foundry-agent/create/create-voice.md",
-            "foundry-agent/create/references/voice-agent-hosted-bridge.md",
-            "foundry-agent/create/references/hosted-voice-yaml.md",
+            "foundry-agent/create/references/voice-agent/hosted-voice-bridge.md",
+            "foundry-agent/create/references/voice-agent/hosted-voice-yaml.md",
             "foundry-agent/invocations-ws/invocations-ws.md"
           ]
         }
@@ -730,8 +730,8 @@
       "provenance": "awesome-gbb@7f1de882 (MIT)",
       "exception": {
         "reason": "GitHub Copilot SDK hosted agents: the official azure-hosted-copilot-sdk skill was retired.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "v1.2.113 .github/plugins/azure-skills/CHANGELOG.md:545 'retire azure-hosted-copilot-sdk skill' (GitHub-Copilot-for-Azure#2556); no replacement skill in skills/. create-managed-harness.md covers the Foundry-managed Copilot harness for Prompt Agents, not Copilot SDK hosted containers."
+        "official_tag_checked": "v1.2.147",
+        "observation": "v1.2.147 .github/plugins/azure-skills/CHANGELOG.md:681 'retire azure-hosted-copilot-sdk skill' (GitHub-Copilot-for-Azure#2556); no replacement skill in skills/. create-managed-harness.md covers the Foundry-managed Copilot harness for Prompt Agents, not Copilot SDK hosted containers."
       }
     },
     "ip-catalog": {
@@ -743,8 +743,8 @@
       "display_label": "GBB pattern, not a Microsoft product skill",
       "exception": {
         "reason": "PAYG to PTU break-even modelling is not covered; PTU deployment itself is official.",
-        "official_tag_checked": "v1.2.113",
-        "observation": "git grep at v1.2.113: 'break-even|breakeven' 0 files repo-wide; microsoft-foundry/quota/references/ptu-guide.md:42 only advises comparing costs."
+        "official_tag_checked": "v1.2.147",
+        "observation": "git grep at v1.2.147: 'break-even|breakeven' 0 files repo-wide; microsoft-foundry/quota/references/ptu-guide.md:42 only advises comparing costs."
       },
       "official_partial": [
         {

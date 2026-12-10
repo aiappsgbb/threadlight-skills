@@ -717,6 +717,31 @@ class _FunctionBoundary(FunctionMiddleware):
         raise GovernedToolUnavailable() from None
 
 
+class _ArgumentGate(FunctionMiddleware):
+    """Fail invalid guarded arguments closed before any hook or application middleware.
+
+    The pinned auto-invocation loop prepares arguments before function middleware but
+    deliberately forwards arguments that failed preparation so middleware can repair
+    them. Governed tools are not repairable: the private validation failure ends the
+    call here, before ``pre_tool_call`` observes or authorizes unvalidated arguments.
+    """
+    def __init__(self, provider):
+        self.provider = provider
+
+    async def process(self, context, call_next):
+        from agent_framework._tools import (
+            _PREPARED_ARGUMENTS_CONTEXT_KEY, _FunctionArgumentValidationError,
+        )
+        # Fail closed on any path that reaches middleware without native preparation.
+        if (getattr(context.function, "_threadlight_owner", None) is self.provider
+                and getattr(context.function, "_threadlight_validated", False)
+                and _PREPARED_ARGUMENTS_CONTEXT_KEY not in context.metadata):
+            raise _FunctionArgumentValidationError(
+                "threadlight:invalid_arguments", redacted_message="threadlight:invalid_arguments",
+            ) from None
+        await call_next()
+
+
 def _private_validation(call, *args, **kwargs):
     from agent_framework import MiddlewareTermination
     from agent_framework.exceptions import UserInputRequiredException
@@ -966,6 +991,7 @@ def _guard_tool(tool, provider):
         return await execution_tool.invoke(arguments=arguments, context=context, **kwargs)
     guarded.invoke = invoke_validated
     guarded._threadlight_owner = provider
+    guarded._threadlight_validated = True
     # Keep native counters on the same execution copy for the original's lifetime,
     # without retaining discarded per-call tools or reusing an unrelated object's id.
     def discard(reference):
@@ -1108,24 +1134,47 @@ class _ExecutionScope(AgentMiddleware):
                     await telemetry.flush(state)
             if isinstance(context.result, ResponseStream):
                 inner = context.result
-                # Native buffered streams run registered transform hooks BEFORE
-                # their output gate. An outer stream checks AFTER that gate instead.
+                # The pinned pipeline applies the native buffered output gate, shutdown
+                # emission and persistence release to this outermost stream after every
+                # middleware returned. Updates pulled here are still unverdicted
+                # candidates, so the output check runs as a release hook registered
+                # after the native one: after the output verdict and native shutdown,
+                # before any buffered update reaches the caller.
                 async def updates():
                     try:
                         async for update in inner:
-                            with scope():
-                                if telemetry is not None:
+                            if telemetry is not None:
+                                with scope():
                                     await telemetry.flush(state)
-                                self._release(update)
                             yield update
                     finally:
                         if telemetry is not None:
                             await telemetry.flush(state)
                 async def finalizer(updates):
                     with scope():
-                        return self._release(await inner.get_final_response())
+                        return await inner.get_final_response()
+                async def release():
+                    with scope():
+                        if telemetry is not None:
+                            await telemetry.flush(state)
+                        self._release(None)
                 context.result = ResponseStream(updates(), finalizer=finalizer)
                 context.result.with_pull_context_manager(scope)
+                # The native output verdict (and its approval) runs while the buffered
+                # stream is consumed and finalized, outside any single pull.
+                context.stream_consumption_context_manager_factories.append(scope)
+                def scoped(hook):
+                    async def run(*args):
+                        with scope():
+                            value = hook(*args)
+                            return await value if inspect.isawaitable(value) else value
+                    return run
+                for name in ("_stream_terminal_result_transforms", "_stream_terminal_result_gates",
+                             "_stream_release_hooks", "_stream_release_error_hooks"):
+                    hooks = getattr(context, name)
+                    hooks[:] = [scoped(hook) for hook in hooks]
+                context.stream_buffer_updates = True
+                context._stream_release_hooks.append(release)
             elif context.result is not None:
                 self._release(context.result)
 
@@ -1365,6 +1414,7 @@ def create_governed_agent(provider, *, client, middleware=(), default_options=No
     _check_extra_middleware([m for m in installed if m is not hooks])
     _check_run_options(kwargs)
     _check_run_options(default_options or {})
+    installed.insert(0, _ArgumentGate(provider))
     installed.insert(0, _ModelScope(provider))
     installed.insert(0, _ExecutionScope(provider, client))
     installed.extend([_RunBoundary(provider), _ChatBoundary(provider), _FunctionBoundary(provider)])

@@ -96,8 +96,8 @@ Use [the current retention and residency requirements][caching].
 
 **What the repository actually constrains.** The
 [canonical dependency file](python/pyproject.toml) specifies
-`agent-framework-core~=1.14.0`, `agent-framework-foundry~=1.11.0`,
-`agent-framework-foundry-hosting==1.0.0b260813`, and
+`agent-framework-core~=1.22.0`, `agent-framework-foundry~=1.14.1`,
+`agent-framework-foundry-hosting==1.0.0b261015`, and
 `azure-ai-projects~=2.3.0`, alongside exact Agent Server betas and the other
 documented dependencies. These are a coherent hosted-runtime cohort, not
 a declaration of support for the latest caching API.

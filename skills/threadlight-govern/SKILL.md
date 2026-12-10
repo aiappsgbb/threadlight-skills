@@ -111,8 +111,8 @@ listed in [`references/harness/README.md`](references/harness/README.md).
 ## Pins, migration and verification
 
 Use `skills/_shared/governance-upstream-pin.json`:
-`agent-governance-toolkit-core==5.0.0`, ACS `0.3.1b0`, Hooks `0.1.0a5`,
-MAF core `1.14.0`, Foundry `1.11.0`, hosting `1.0.0b260813`, OPA `1.18.2`.
+`agent-governance-toolkit-core==5.0.0`, ACS `0.3.1b1`, Hooks `0.1.0a5`,
+MAF core `1.22.0`, Foundry `1.14.1`, hosting `1.0.0b261015`, OPA `1.18.2`.
 Preview/alpha APIs and experimental defaults are explicit limitations.
 The corrected test-only CTK oracle covers 47 declared vectors; four incremental
 vectors are undeclared. Never modify the published execution SDK.

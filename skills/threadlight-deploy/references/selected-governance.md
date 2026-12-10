@@ -33,7 +33,7 @@
   supplies fresh gateway-audience auth and Task9 idempotency headers.
 - **Selected governance pins override all legacy/default pins below and stale
   installed companions.** Use `../_shared/governance-upstream-pin.json` exactly
-  (AGT 5, ACS 0.3.1b0, Hooks 0.1.0a5, MAF 1.14/Foundry 1.11/hosting b260813).
+  (AGT 5, ACS 0.3.1b1, Hooks 0.1.0a5, MAF 1.22/Foundry 1.14.1/hosting b261015).
 - Missing/unsigned/expired policy, approval or audit dependencies must not
   produce healthy readiness. A diagnostic fallback is **not** a healthy agent.
   Deadline pressure or an already-built legacy image does not waive wiring.

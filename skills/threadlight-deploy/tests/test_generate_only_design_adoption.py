@@ -336,7 +336,7 @@ def test_exact_hashed_design_lock_is_adopted_with_the_server(tmp_path: Path):
 def test_unhashed_or_mcp_mismatched_design_lock_is_still_replaced(tmp_path: Path):
     project = _kit_project(tmp_path)
     lock = project / "src" / "mcp" / "requirements.lock"
-    lock.write_text(lock.read_text().replace("mcp==1.29.1", "mcp==1.30.0", 1))
+    lock.write_text(lock.read_text().replace("mcp==1.30.0", "mcp==1.29.1", 1))
     result = _run([str(GENERATOR), "--project", str(project)], tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert lock.read_text() == (PILOT / "mcp" / "requirements.lock").read_text()

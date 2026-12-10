@@ -76,12 +76,12 @@ JWT verification precedes ACS; semantic evidence fingerprints bind the existing
 approval and audit flow. This opt-in does not change tools without requirements,
 grant OBO, or extend GHCP deferred/native-local coverage.
 
-**A real PEP, not the read-only assessor.** Official `mcp==1.29.1` FastMCP serves
+**A real PEP, not the read-only assessor.** Official `mcp==1.30.0` FastMCP serves
 Streamable HTTP `initialize`, `tools/list`, and `tools/call`. Each signed registry
 action becomes one tool, preserving its JSON input schema. There is no URL, shell,
 resource, prompt, provider-hosted-tool or generic HTTP executor.
 
-Architecture: host-owned SAFE facts → **local native ACS 0.3.1b0 / OPA 1.18.2**
+Architecture: host-owned SAFE facts → **local native ACS 0.3.1b1 / OPA 1.18.2**
 → this MCP PEP → a **separately authorizing downstream service**. The package
 includes the unchanged Task6 integrity algorithm and shared pin JSON, not another
 policy language or copied JWT implementation. It imports the installed Task8

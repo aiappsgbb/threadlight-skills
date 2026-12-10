@@ -7,6 +7,76 @@ field.
 
 ## [Unreleased]
 
+### 2.84.0: dependency and official-skills refresh, governed runtime on MAF 1.22
+
+- **Why.** Pins had drifted far behind upstream (MAF core 1.14 vs 1.27,
+  `microsoft/azure-skills` v1.2.113 vs v1.2.147) and Dependabot reported 55
+  open alerts on `main` (1 critical: PyJWT in the governance control plane).
+  This release moves everything that can move without a major upgrade.
+- **Official skills.** Lock moves to `microsoft/azure-skills` **v1.2.147**
+  (`dae32bf5`; azure 1.2.147, azure-cost 1.0.30, foundry-iq-skills 0.3.8),
+  regenerated with `scripts/verify_official_skills_lock.py`. Voice paths that
+  moved under `voice-agent/` are remapped; links point to v1.2.147; the
+  v1.2.113 presenter pin stays read-only accepted in
+  `presenter-deployment-pin-legacy.json`. Residual exceptions re-checked at
+  v1.2.147; none lifted.
+- **Security.** PyJWT 2.13.0 → 2.15.1 (critical and high advisories),
+  aiohttp 3.14.3 → 3.14.5, mcp 1.29.1 → 1.30.0, setuptools build pin
+  83.0.0 → 84.2.1, dompurify 3.4.15 → 3.5.0 (Playwright tests only).
+  **cryptography stays 49.0.0**: `agent-governance-toolkit-core` 5.0.0 requires
+  `cryptography<50`, so the documented disposition in the control-plane
+  README still applies.
+- **Runtime pins.** MAF core 1.14.0 → **1.22.0**, Foundry 1.11.0 → **1.14.1**,
+  hosting 1.0.0b260813 → **1.0.0b261015**, ACS 0.3.1b0 → **0.3.1b1**, Microsoft Copilot SDK 2.0.1 →
+  **2.0.6** (latest on the approved package feed; newer releases are inside
+  the 7-day quarantine). Governance pin wheels and SHA-256 from PyPI;
+  hashed locks regenerated with `uv pip compile`. `azure-ai-projects` stays
+  **2.3.0**: the governance hosted lifecycle and the safe-check collector
+  check that exact version (the validated wire contract).
+- **CI.** The governance runner's wheelhouse now pins the GA Agent Server
+  line from `pyproject-maf.toml` (hosting b261015 declares Responses
+  `>=2.2.0b1`, which otherwise pulls prerelease Agent Server packages); the
+  GHCP host generator drops every MAF-only line of the cohort; the
+  `native-skill-approval` job installs the quickstart with its own pins.
+- **Two breaks found and fixed offline.** (1) MAF 1.22 binds a local approval
+  response to the `AgentSession` that recorded the request; the quickstart
+  now runs a turn on one session and resumes on it (`approvals.py`,
+  Streamlit UI), and a resume without that session is an explicit error.
+  (2) `agent-framework-openai` 1.17+ re-sends each finished function call with
+  `merge_mode="replace"`, which hosting before 1.0.0b261208 appends to the
+  streamed arguments (duplicated JSON, caught by `test_maf_template_runtime`).
+  Hence Foundry 1.14.1 and a direct `agent-framework-openai==1.16.0` pin, plus
+  `openai==2.54.0` in the governed MAF cohorts.
+- **Governed runtime ported to MAF 1.22** (`maf_agent_hooks_acs.py`), same
+  security properties. (1) The auto-invocation loop now forwards arguments
+  that failed preparation to function middleware for repair, so invalid or
+  undumpable arguments of a selected tool reached `pre_tool_call` and the
+  effect; a host gate ahead of the hooks bundle now ends that call with the
+  private `threadlight:invalid_arguments` result before any hook, ACS
+  evaluation or effect. (2) The native buffered output gate, shutdown and
+  persistence release now apply to the outermost run stream, so the per-update
+  output recheck ran before the native verdict; it is now a release hook after
+  the native one, with native finalization hooks inside the run scope.
+  Tests that read codes from `to_json()` now read the in-memory
+  `function_result.exception` (MAF 1.22 redacts it when serializing), and
+  native baselines follow MAF 1.22 (async failures count toward
+  `max_invocation_exceptions`, arguments are validated once per call, the
+  no-middleware path turns a validator's termination into an error result).
+  Locally in Docker, no Azure: `governance-runtime` 522 controls, gateway 181,
+  CTK 47/47; `native-generation` `--deployment` 1594 passed plus the local
+  pre-deploy gate and `--native-local` 34 passed.
+- **Left for a separate upgrade (majors).** `azure-ai-projects` beyond 2.3
+  (re-validate the hosted lifecycle; 2.5+ requires openai 3), openai 3, mcp 2 (required by hosting 1.0.0b261022+),
+  `agent-framework-foundry` 2.0, and Agent Hooks SDK 0.1.0a5 → 0.1.0b3 (new
+  spec version and CTK vectors).
+- **Quickstart** 0.1.4 (`threadlight-local-test` 1.4.2): `constraints.txt`
+  regenerated for linux x86_64 CPython 3.13.
+- **Evidence.** Local, offline, through the approved package feed: quickstart
+  77 tests and `--check`; MAF template runtime 7/7 on a real install;
+  governance and governance+MAF cohorts resolve for linux x86_64; `npm ci`
+  verifies the updated lock. No Azure or live model call; live evidence
+  recorded on earlier versions (for example SDK 2.0.1 runs) is unchanged.
+
 ### 2.82.0: token economics ported into consumption-iq, router-bench, design and production-ready
 
 - **Why.** Threadlight answered *how much* a pilot costs (`threadlight-consumption-iq`)
@@ -36,6 +106,7 @@ field.
   effect on score/coverage/recommendation); port and manifest tests cover
   `later_ports`; `technical-guidance.test.js` checks the runtime table and links.
   No live measurement was run.
+||||||| parent of 07413952 (2.84.0: dependency and official-skills refresh, governed runtime on MAF 1.22)
 
 ### 2.81.2: production-ready sibling skills described as residual, not planned (#35)
 
