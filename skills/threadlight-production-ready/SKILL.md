@@ -366,8 +366,9 @@ is ever expected to be there.
 present + fresh), `COST-006` (unaddressed recommendations) and `COST-007`
 (meter coverage) keep reading `docs/cost-projection.md` +
 `specs/cost-manifest.json` exactly as before. `COST-008` (token budget) is
-advisory and excluded from the score: it reports whether SPEC § 12 declares a
-`token_budget` with a measurement file, never a saving. Nothing about reconciliation
+advisory: always reported, never scored and not counted in verification
+coverage; it says whether SPEC § 12 declares a `token_budget` with a
+measurement file, never a saving. Nothing about reconciliation
 changes, gates, or reinterprets them: a pilot that never collects a single
 actual still scores the full forecast surface, and the projected monthly total
 still lands in the report.

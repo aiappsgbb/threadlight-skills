@@ -41,18 +41,21 @@ U = uncached input   C = cached input reads   W = cache-write tokens
 O = output tokens, INCLUDING hidden reasoning tokens
 ```
 
-Three budgets move together: **money** (cached input is discounted, not free;
-output costs several times input), **throughput** (TPM admission counts total
-input plus the full `max_output_tokens` reservation) and **context/latency**
-(large tool catalogs and histories raise time to first token). Never hardcode
-prices: read the Azure Retail Prices API, as `threadlight-consumption-iq` and
+Three budgets move together: **money** (cached reads are discounted, not free;
+on GPT-5.6 and later Standard deployments cache writes can be billed on top),
+**throughput** (the TPM check estimates the prompt plus the full `max_tokens` /
+`max_output_tokens` setting, even if fewer tokens come back) and
+**context/latency** (large tool catalogs and histories raise time to first
+token). **[Documented]** [Learn: prompt caching][caching],
+[Learn: Azure OpenAI 429 and token rate limits][az429]. Never hardcode prices:
+read the Azure Retail Prices API, as `threadlight-consumption-iq` and
 `threadlight-router-bench` already do.
 
 | Counter (Responses API) | Meaning |
 |---|---|
 | `usage.input_tokens` | All input of this inference |
 | `usage.input_tokens_details.cached_tokens` | Cache reads (discounted) |
-| `usage.input_tokens_details.cache_write_tokens` | Cache writes on GPT-5.6+ Standard; a subset of `input_tokens`. Missing is unknown, not zero |
+| `usage.input_tokens_details.cache_write_tokens` | Cache writes on GPT-5.6+ Standard pay-as-you-go ([Learn][caching]). Missing is unknown, not zero |
 | `usage.output_tokens` / `output_tokens_details.reasoning_tokens` | Output, and the hidden reasoning share of it |
 
 Sum the counters **per task** across all inferences and join them with the eval
@@ -67,7 +70,7 @@ Work top-down; judge every rung by cost per correctly completed task and latency
 |---|---|---|
 | 1 | **Diet**: drop dead instructions and duplicated policy; return only the tool-output fields the model needs; paginate | Tool outputs stay in history and are re-sent on every later turn |
 | 2 | **Defer tool definitions** (`tool_search` + `defer_loading`) | Pays on large or per-tenant catalogs; on a small catalog with a warm cache eager loading is cheaper (see below) |
-| 3 | **Cache-friendly prefix**: stable instructions, skill catalog and tool schemas first, variable content last, append-only history | Needs at least 1,024 identical leading tokens; never pad to reach it |
+| 3 | **Cache-friendly prefix**: stable instructions, skill catalog and tool schemas first, variable content last, append-only history | Needs at least 1,024 identical leading tokens ([Learn][caching]); never pad to reach it |
 | 4 | **Reasoning effort, verbosity, `max_output_tokens`** | Lower effort can reduce the pass rate; an oversized `max_output_tokens` wastes TPM |
 | 5 | **Compaction** of long sessions | Bounds input growth; starts a new cached prefix |
 | 6 | **Right-size the model** or route per request | Decide with evals, not anecdotes; the router fee is per input token (below) |
@@ -91,12 +94,22 @@ servers are the preferred surfaces. It is a different feature from Foundry
 Toolbox tool search
 ([Learn: tool search](https://learn.microsoft.com/azure/foundry/openai/how-to/tool-search)).
 
-**[Tested]** by the source on 2026-10-14 (Sweden Central, Global Standard):
-earlier models such as gpt-5-mini and gpt-4.1 reject the request with HTTP 400.
-There is **no silent fallback** to eager loading, so gate the feature on the
-deployment's model family and log any change of tool list. Synthetic catalogs
-showed −37% to −68% money on large catalogs (≈22k tokens) and **+24% to +171%**
-on small catalogs (≈3.4k tokens) with a warm cache, on every model family tested.
+**[Tested]** by the source on 2026-10-14 (Sweden Central, Global Standard;
+single runs on synthetic tools, so treat ±10–15 points as noise): earlier models
+such as gpt-5-mini and gpt-4.1 reject the request with HTTP 400. There is **no
+silent fallback** to eager loading, so gate the feature on the deployment's model
+family and log any change of tool list. Raw input fell 57–94% everywhere, yet
+money moved both ways:
+
+| Catalog, traffic | Deferred vs eager cost (8 model families) |
+|---|---|
+| ≈3.4k tokens (30 functions), warm cache | **+7% to +171%**: dearer on every family |
+| ≈22k tokens (160 functions), warm cache | −12% to −68%, except gpt-5.5 independent conversations (+1%: its deferred prefix got no cache hits) |
+| Cold first use, GPT-5.6 and later | small catalog −5% to +21%; large catalog −62% to −74% |
+
+Cheaper cache reads shrink the win (gpt-6.1-sol reads cache at 0.05× input and
+saved only 12% on the warm large catalog). Source evidence: the pinned upstream
+table, see [PROVENANCE.md](PROVENANCE.md).
 
 **[Analysis]** Defer when the catalog is a large share of the request (≈10k+
 tokens), the tool set varies per user or tenant (the eager cache is already
@@ -107,9 +120,12 @@ keep always-needed tools eager; return only trusted, authorised definitions
 as required; and check one real wire request, because a framework that drops
 `namespace` or `defer_loading` silently turns deferral into eager loading or a 400.
 
-To restrict tools per turn without breaking the cache, keep the `tools` array
-stable and pass `tool_choice: {"type": "allowed_tools", ...}` instead of editing
-the array.
+On a raw Responses request you build yourself, restrict tools per turn without
+breaking the cache by keeping the `tools` array stable and passing
+`tool_choice: {"type": "allowed_tools", ...}`. **[Tested]** by the source on
+gpt-5.4: it accepts top-level functions only (namespaces and namespace members
+returned HTTP 400), so it complements namespaced deferral rather than combining
+with it. Whether a Threadlight runtime can emit it is in the table below.
 
 ## Runtime applicability
 
@@ -146,7 +162,10 @@ documented: settle it from billed meters in Cost Management.
 [`prices.py`](../../../threadlight-router-bench/scripts/prices.py) on 2026-11-20
 ($0.14 per 1M input tokens Global), the fee is more than the input price of
 gpt-6-luna ($0.10) and gpt-5-nano ($0.05), 70% of gpt-5.6-luna's ($0.20) and
-noise on frontier models. The router wins only when
+noise on frontier models. That is an overhead warning, not a verdict: output and
+reasoning tokens often dominate a task's cost (the source measured fixed
+gpt-5-nano at $0.121 per 1k tasks against $0.044 for the router in Cost mode, both
+24/24, because nano spent more reasoning output). The router wins only when
 
 ```
 Σ_requests [cost(baseline) − cost(chosen)]  >  fee × Σ input tokens
@@ -156,8 +175,13 @@ and quality holds on your evals. The baseline you compare with decides the
 verdict: measure it with `threadlight-router-bench` `workload` and apply the
 decision rule in
 [`model-selection.md`](../../../threadlight-design/references/model-selection.md)
-(90 % or more on one model: call it directly). Send a session ID so turns stay on
-a model with a warm cache.
+(90 % or more on one model: call it directly). For multi-turn conversations,
+session affinity (preview) can keep turns on one model so cache hits keep paying:
+it needs the `Foundry-Features: ModelRouterControls=V1Preview` header, which turns
+on the `adaptive` strategy, plus a `routing_config.session_affinity` with a
+`session_id`; without the header the router ignores `routing_config`. It is
+preview, so treat a warm cache as likely, not guaranteed
+([Learn: routing controls](https://learn.microsoft.com/azure/foundry/openai/how-to/model-router-routing-controls)).
 
 ## Anti-patterns
 
@@ -173,6 +197,8 @@ a model with a warm cache.
   would otherwise call.
 - Logging prompts or tool payloads to diagnose cost.
 
+[caching]: https://learn.microsoft.com/azure/foundry/openai/how-to/prompt-caching
+[az429]: https://learn.microsoft.com/microsoft-cloud/dev/dev-proxy/concepts/azure-openai-429-token-rate-limit
 [maf-openai]: https://learn.microsoft.com/agent-framework/integrations/by-component/model-providers/openai?pivots=programming-language-python
 [maf-tools]: https://learn.microsoft.com/agent-framework/agents/tools/?pivots=programming-language-python
 [sdk-usage]: https://github.com/microsoft/copilot-sdk/blob/e52e1267ec8b2117d10a5533d8956cdc73bd7ff3/docs/features/usage-and-billing.md

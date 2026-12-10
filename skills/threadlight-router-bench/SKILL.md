@@ -299,10 +299,12 @@ python skills/threadlight-router-bench/scripts/router_bench.py workload \
 The routing fee is charged per input token on top of the chosen model's own
 price ([Learn: model router pricing](https://learn.microsoft.com/azure/foundry/openai/concepts/model-router#pricing)).
 At the `SEED_PRICES` figures the fee ($0.14 per 1M, Global) is more than the
-input price of `gpt-6-luna` and `gpt-5-nano`, so against a small modern baseline
-that already passes, the router can only cost more; against a frontier baseline the
-fee is noise. The router wins only when the savings from cheaper picks exceed
-`fee × total input tokens` with quality held. Whether cached input is exempt from
+input price of `gpt-6-luna` and `gpt-5-nano`: a heavy overhead when the router
+mostly picks small models, noise against a frontier baseline. It is a warning, not
+a verdict, because output and reasoning tokens often dominate task cost; judge the
+complete $ per 1k tasks and quality that `workload` reports. The router wins only
+when the savings from cheaper picks exceed `fee × total input tokens` with quality
+held. Whether cached input is exempt from
 the fee is not documented: settle it from billed meters. The full cost model and
 the other token levers (tool surface, caching, output budgets) are in
 [`threadlight-consumption-iq/references/token-economics/README.md`](../threadlight-consumption-iq/references/token-economics/README.md).

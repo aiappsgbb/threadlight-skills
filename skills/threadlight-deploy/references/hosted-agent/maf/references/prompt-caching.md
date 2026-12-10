@@ -77,7 +77,7 @@ SDK versions before selecting optional parameters.
 |---|---|---|
 | Automatic caching | Enabled by default on supported models; the in-memory support statement covers Azure OpenAI GPT-4o and newer with eligible inference operations. A cacheable prefix needs at least 1,024 identical initial tokens. | No breakpoint adapter required. A supported model and sufficiently long prefix still do not guarantee a hit on a particular inference. No padding. |
 | GPT-5.6 family and later, Standard pay-as-you-go | Responses and Chat Completions support `prompt_cache_options` and explicit `prompt_cache_breakpoint` content markers. Cache writes can be billed separately; reads are discounted. | Earlier model families reject these two parameters with HTTP 400. Do not make them mandatory for the skill's existing model choices. |
-| Provisioned Throughput managed (PTU-M) | Prompt caching remains supported, but explicit breakpoints and `cache_write_tokens` reporting are not supported. | Do not transfer the Standard breakpoint recipe to PTU-M or interpret a missing write counter as no cache use. |
+| Provisioned Throughput managed (PTU-M) | Prompt caching remains supported. GPT-6 and newer models support explicit breakpoints on PTU-M and account cache reads and writes at normalized token weights; earlier models, including GPT-5.6, do not support breakpoints on provisioned deployments (Learn, re-checked 2026-12-10). | Check the model family before reusing the Standard breakpoint recipe on PTU-M, size capacity with reads and writes included, and do not interpret a missing write counter as no cache use. |
 
 For the supported breakpoint path, Responses accepts markers on
 `input_text`, `input_image`, and `input_file` blocks. A marker includes

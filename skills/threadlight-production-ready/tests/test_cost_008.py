@@ -1,6 +1,7 @@
 """Tests for COST-008 — advisory token budget (SPEC § 12 `token_budget:`).
 
-COST-008 never blocks: it is experimental (excluded from the score) and only
+COST-008 never blocks: it is advisory (always visible, never scored, never
+counted in verification coverage or the go-live recommendation) and only
 reports `pass` or `not-verified`.
   * no `token_budget:` block in SPEC § 12                      → not-verified
   * block declared, evidence missing / absent / outside repo   → not-verified
@@ -23,6 +24,8 @@ _spec.loader.exec_module(mod)
 
 SPEC_HEAD = "# SPEC\n\n## 12. Production Readiness\n\n- **target_posture**: `agt-only`\n\n"
 SPEC_TAIL = "\n## 13. Assumptions & Open Questions\n\ntoken_budget: stray\n"
+# A later, unnumbered H2 also ends § 12.
+SPEC_OTHER = "\n## Appendix\n\n```yaml\ntoken_budget:\n  tool_surface: eager\n  evidence: evals/token-usage.json\n```\n"
 
 
 def _budget(evidence: str | None) -> str:
@@ -59,11 +62,17 @@ def _cost_008(ctx):
     return found[0]
 
 
-def test_cost_008_is_advisory_and_excluded_from_the_score():
+def test_cost_008_is_advisory_not_experimental():
     entry = mod.FINDING_CATALOG["COST-008"]
     assert entry["pillar"] == "cost"
     assert entry["severity"] == "informational"
-    assert entry.get("experimental") is True
+    assert entry.get("advisory") is True
+    assert not entry.get("experimental")
+
+
+def test_token_budget_after_a_later_h2_is_not_section_12():
+    ctx = _ctx(SPEC_HEAD + SPEC_OTHER, {"evals/token-usage.json": "{}"})
+    assert _cost_008(ctx).status == "not-verified"
 
 
 def test_no_token_budget_in_section_12_is_not_verified():
@@ -96,8 +105,29 @@ def test_declared_budget_with_evidence_passes_without_claiming_savings():
     assert "eager" in f.detail and "automatic" in f.detail
 
 
-def test_cost_008_never_changes_the_cost_pillar_score():
-    ctx = _ctx(SPEC_HEAD + SPEC_TAIL)
-    findings = mod._check_cost_static(ctx)
-    without = [f for f in findings if f.id != "COST-008"]
-    assert mod._score_pillar(findings) == mod._score_pillar(without)
+def _manifest(rows, include_experimental=False):
+    grouped = {}
+    for fid, status in rows:
+        finding = mod._mk_finding(fid, status)
+        grouped.setdefault(finding.pillar, []).append(finding)
+    return mod._build_manifest(
+        posture={"declared": "agt-only", "detected": None, "resolved": "agt-only"},
+        pillar_results_raw=grouped, pillar_results_waived=grouped, evidence=[],
+        not_verified=[f for fs in grouped.values() for f in fs if f.status == "not-verified"],
+        waivers={}, tiers={0: True}, warnings=[], agt_profile="none", safe_check_ref={},
+        quick=False, static_only=True, include_experimental=include_experimental,
+    )
+
+
+def test_cost_008_never_changes_score_coverage_or_recommendation_but_stays_visible():
+    base = [("COST-001", "pass"), ("COST-003", "pass"), ("COST-004", "pass"),
+            ("COST-005", "pass"), ("COST-006", "not-verified")]
+    for include_experimental in (False, True):
+        without = _manifest(base, include_experimental)
+        for status in ("not-verified", "pass"):
+            with_adv = _manifest(base + [("COST-008", status)], include_experimental)
+            for key in ("score", "verification_coverage", "verification_debt", "go_live_recommendation"):
+                assert with_adv[key] == without[key], (key, status, include_experimental)
+            cost = next(p for p in with_adv["pillars"] if p["pillar"] == "cost")
+            assert "COST-008" in [f["id"] for f in cost["findings"]]
+            assert cost["score_raw"] == next(p for p in without["pillars"] if p["pillar"] == "cost")["score_raw"]
