@@ -7,7 +7,7 @@ field.
 
 ## [Unreleased]
 
-### 2.84.0: dependency and official-skills refresh, governed runtime on MAF 1.22
+### 2.83.0: dependency and official-skills refresh, governed runtime on MAF 1.22
 
 - **Why.** Pins had drifted far behind upstream (MAF core 1.14 vs 1.27,
   `microsoft/azure-skills` v1.2.113 vs v1.2.147) and Dependabot reported 55
