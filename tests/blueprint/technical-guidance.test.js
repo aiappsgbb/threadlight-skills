@@ -657,3 +657,36 @@ test('production-ready resilience posture separates inventory from executed host
   assert.match(pillar, /local harness evidence .* never satisfies REL-014/i);
   assert.match(pillar, /learn\.microsoft\.com\/azure\/foundry\/agents\/how-to\/recover-long-running-work/);
 });
+
+test('token economics port states runtime applicability from official sources, not assumption', () => {
+  const ref = read('skills/threadlight-consumption-iq/references/token-economics/README.md').replace(/\s+/g, ' ');
+  assert.match(ref, /cost per correctly completed business task/i);
+  assert.match(ref, /model-selection\.md/);
+  assert.match(ref, /gpt-5\.4 and later/i);
+  assert.match(ref, /https:\/\/learn\.microsoft\.com\/azure\/foundry\/openai\/how-to\/tool-search/);
+  assert.match(ref, /no silent fallback/i);
+  const runtime = ref.split('## Runtime applicability')[1].split('\n## ')[0];
+  assert.ok(runtime, 'runtime applicability section required');
+  for (const term of ['MAF hosted agent', 'Copilot SDK hosted agent', 'non documentato',
+    'prompt-caching.md', 'deferTools', 'toolDefinitionsTokens', 'cacheReadTokens',
+    'complete current tool list', 'backgroundCompactionThreshold']) {
+    assert.ok(runtime.includes(term), term);
+  }
+  assert.match(runtime, /github\.com\/microsoft\/copilot-sdk\/blob\/[0-9a-f]{40}\/docs\//);
+  assert.match(ref, /routing fee[\s\S]{0,200}input[\s\S]{0,200}cached[\s\S]{0,80}(?:not documented|non documentato)/i);
+  assert.match(ref, /estimates?[\s\S]{0,80}not (?:billed|bills)/i);
+  assert.doesNotMatch(ref, /always saves|guaranteed savings/i);
+
+  const consumption = read('skills/threadlight-consumption-iq/SKILL.md');
+  assert.match(consumption, /references\/token-economics\/README\.md/);
+  const router = read('skills/threadlight-router-bench/SKILL.md').replace(/\s+/g, ' ');
+  assert.match(router, /consumption-iq\/references\/token-economics\/README\.md/);
+  assert.match(router, /fee[\s\S]{0,120}more than[\s\S]{0,80}input/i);
+  const design = read('skills/threadlight-design/references/model-selection.md').replace(/\s+/g, ' ');
+  assert.match(design, /## Context and tool-surface budget/);
+  assert.match(design, /token_budget/);
+  const spec = read('skills/threadlight-design/references/speckit-template.md');
+  assert.match(spec.split('## 12. Production Readiness')[1].split('\n## 13.')[0], /token_budget:/);
+  const pillar = read('skills/threadlight-production-ready/references/pillars/10-cost.md');
+  assert.match(pillar, /COST-008[\s\S]{0,400}token_budget[\s\S]{0,400}(?:experimental|advisory)/);
+});

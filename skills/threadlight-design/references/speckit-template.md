@@ -1095,6 +1095,22 @@ load_profile:
     pinned_region:              # optional; ISO Azure region like eastus2
 ```
 
+### `token_budget{}` (optional, advisory; read by `threadlight-production-ready` `COST-008`)
+
+> Design-time context and tool-surface budget from
+> `threadlight-design/references/model-selection.md` § Context and tool-surface
+> budget. Leave values empty until measured on the pilot; `COST-008` reports
+> `not-verified` until `evidence` names a file in the repository.
+
+```yaml
+token_budget:
+  tool_surface:                 # eager | deferred | mixed (decided from catalog tokens, not tool count)
+  tool_definition_tokens:       # int, measured catalog tokens per inference
+  cache_strategy:               # automatic | explicit-breakpoint | none
+  max_output_tokens:            # int close to the real need, or model-default
+  evidence:                     # repo-relative path: per-task usage counters joined with eval outcomes
+```
+
 > See `skills/threadlight-production-ready/references/spec-section-12-template.md`
 > for two fully-worked examples (Citadel-spoke FSI customer and AGT-only
 > internal automation).

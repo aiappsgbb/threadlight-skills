@@ -16,7 +16,7 @@ description: >-
   FOR: dispatching or fixing the e2e workflow — use threadlight-cicd; running
   evals/redteam/govern legs — use those skills; live agent runtime monitoring.
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # Threadlight Router-Bench — learn from any CI run, then (optionally) price it
@@ -293,6 +293,21 @@ python skills/threadlight-router-bench/scripts/router_bench.py workload \
   is flagged `dominant_model`: call that model directly and drop the routing fee.
 - **Code execution:** code tasks run model-written Python locally (`python -I`,
   temp dir, 10 s timeout). Use `--no-code-exec` where that is not acceptable.
+
+### Read the verdict against the fee
+
+The routing fee is charged per input token on top of the chosen model's own
+price ([Learn: model router pricing](https://learn.microsoft.com/azure/foundry/openai/concepts/model-router#pricing)).
+At the `SEED_PRICES` figures the fee ($0.14 per 1M, Global) is more than the
+input price of `gpt-6-luna` and `gpt-5-nano`: a heavy overhead when the router
+mostly picks small models, noise against a frontier baseline. It is a warning, not
+a verdict, because output and reasoning tokens often dominate task cost; judge the
+complete $ per 1k tasks and quality that `workload` reports. The router wins only
+when the savings from cheaper picks exceed `fee × total input tokens` with quality
+held. Whether cached input is exempt from
+the fee is not documented: settle it from billed meters. The full cost model and
+the other token levers (tool surface, caching, output budgets) are in
+[`threadlight-consumption-iq/references/token-economics/README.md`](../threadlight-consumption-iq/references/token-economics/README.md).
 
 ## Mode 5 — `pool` (pre-flight)
 

@@ -482,7 +482,7 @@ def _hint_pipeline_scaffold_if_needed(apply_plan: dict, scaffold_cicd_flag: bool
 # endregion: cicd_scaffold
 
 
-VERSION = "0.16.1"
+VERSION = "0.17.0"
 
 # Files emitted by THIS assessor that must never be ingested by a subsequent run
 # (issue #30 — assessor idempotency). _glob_repo filters these out by basename.
@@ -836,6 +836,8 @@ FINDING_CATALOG: dict[str, dict[str, Any]] = {
     "COST-005": {"title": "Cost-projection artefact present and fresh (docs/cost-projection.md + specs/cost-manifest.json)", "pillar": "cost", "severity": "should-fix", "tier": 0},
     "COST-006": {"title": "Unaddressed cost recommendations in specs/cost-manifest.json", "pillar": "cost", "severity": "should-fix", "tier": 0},
     "COST-007": {"title": "Cost manifest meter coverage — every detected meter priced or flagged", "pillar": "cost", "severity": "must-fix", "tier": 0},
+    # Advisory: always reported, never scored, never counted in verification coverage.
+    "COST-008": {"title": "Token-economics budget declared and measured (SPEC § 12 token_budget)", "pillar": "cost", "severity": "informational", "tier": 0, "advisory": True},
     "COST-101": {"title": "Live budget alert wired on target RG", "pillar": "cost", "severity": "must-fix", "tier": 3},
     # The cost tolerance is per-workload SPEC § 14 policy
     # (`policy_snapshot.max_forecast_variance_pct`), so the catalog title must
@@ -5995,7 +5997,49 @@ def _check_cost_static(ctx: RepoContext) -> list[Finding]:
     # A v1 manifest with no meter_coverage key is treated as not-verified (the
     # vNext projection has not been run), so COST-005/006 outcomes are untouched.
     out.append(_check_cost_007(manifest_data))
+    out.append(_check_cost_008(ctx))
     return out
+
+
+TOKEN_ECONOMICS_REF = "skills/threadlight-consumption-iq/references/token-economics/README.md"
+
+
+def _scan_token_budget(spec_text: str) -> dict[str, str] | None:
+    """Return the `token_budget:` keys declared in SPEC § 12, or None if absent."""
+    m = re.search(r"^##\s*12\.?\s+Production\s+Readiness[^\n]*\n(.*?)(?=^##\s|\Z)", spec_text, re.I | re.S | re.M)
+    if not m:
+        return None
+    block = re.search(r"^([ \t]*)token_budget:[ \t]*(?:#.*)?$\n((?:\1[ \t]+\S.*\n?)*)", m.group(1), re.M)
+    if not block:
+        return None
+    out: dict[str, str] = {}
+    for line in block.group(2).splitlines():
+        kv = re.match(r"\s*([a-z_]+):\s*([^#]*)", line)
+        if kv and kv.group(2).strip():
+            out[kv.group(1)] = kv.group(2).strip().strip("`'\"")
+    return out
+
+
+def _check_cost_008(ctx: RepoContext) -> "Finding":
+    budget = _scan_token_budget(ctx.spec_text)
+    if budget is None:
+        return _mk_finding("COST-008", status="not-verified",
+            detail=("No SPEC § 12 token_budget declared (tool surface, cache strategy, output "
+                    f"budget, measured evidence). Advisory; see {TOKEN_ECONOMICS_REF}."))
+    declared = ", ".join(f"{k}={budget[k]}" for k in ("tool_surface", "cache_strategy", "max_output_tokens")
+                         if k in budget) or "no levers named"
+    evidence = budget.get("evidence", "")
+    root = ctx.root.resolve()
+    path = (root / evidence).resolve() if evidence else None
+    if not evidence or Path(evidence).is_absolute() or path is None or root not in path.parents or not path.is_file():
+        return _mk_finding("COST-008", status="not-verified",
+            detail=(f"SPEC § 12 token_budget declared ({declared}) but not measured: evidence "
+                    f"{evidence or '(none)'} is not a file in the repository. Advisory; measure per-task "
+                    f"usage joined with eval outcomes, see {TOKEN_ECONOMICS_REF}."))
+    return _mk_finding("COST-008", status="pass",
+        detail=(f"SPEC § 12 token_budget declared ({declared}) with measurement at {evidence} "
+                "(advisory: a measurement is present; no savings are inferred)."),
+        evidence_refs=[evidence])
 
 
 def _check_cost_007(manifest_data: dict | None) -> "Finding":
@@ -7133,6 +7177,11 @@ PILLAR_WEIGHTS["secrets"] = 2
 PILLAR_WEIGHTS["observability"] = 2
 
 
+def _is_advisory(finding: Finding) -> bool:
+    """Advisory findings are reported but never scored or counted as coverage."""
+    return bool((FINDING_CATALOG.get(finding.id) or {}).get("advisory"))
+
+
 def _score_pillar(findings: list[Finding], include_experimental: bool = False) -> tuple[str, int, int, int]:
     """Return (pillar_status, score_percent, max_score, verification_debt_count).
 
@@ -7154,6 +7203,7 @@ def _score_pillar(findings: list[Finding], include_experimental: bool = False) -
     """
     if not findings:
         return "not-applicable", 0, 0, 0
+    findings = [f for f in findings if not _is_advisory(f)]
     if not include_experimental:
         findings = [f for f in findings
                     if not (FINDING_CATALOG.get(f.id) or {}).get("experimental")]
@@ -7427,7 +7477,8 @@ def _build_manifest(
     # excluded `not-applicable`, but treated `not-verified` as 50% credit
     # in the score itself — fixed in `_score_pillar`.
     scoreable = [f for fs in pillar_results_waived.values() for f in fs
-                 if f.status in ("pass", "fail", "should-fix", "must-fix", "not-verified", "waived")]
+                 if f.status in ("pass", "fail", "should-fix", "must-fix", "not-verified", "waived")
+                 and not _is_advisory(f)]
     not_verified_count = sum(1 for f in scoreable if f.status == "not-verified")
     verified_count = len(scoreable) - not_verified_count
     coverage_pct = (verified_count * 100) // len(scoreable) if scoreable else 0

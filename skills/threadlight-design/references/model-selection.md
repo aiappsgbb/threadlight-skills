@@ -265,6 +265,33 @@ invalidate an otherwise-fine region choice, so settle it before pinning the regi
 
 ---
 
+## Context and tool-surface budget
+
+The model decision fixes the price per token; the prompt the agent sends on every
+inference fixes how many tokens it pays for. Decide the budget at design time, then
+measure it on the pilot (no extra decision in Foundation § 2):
+
+1. **Tool surface.** Count the tokens of the tool and skill catalog the runtime
+   sends on every inference, not the number of tools. Keep it eager for a few
+   thousand tokens of steady traffic; consider deferral only for a large or
+   per-tenant catalog on a model that supports it. Runtime support differs:
+   the MAF and Copilot SDK hosted agents do not document the same levers.
+2. **Cache-friendly prefix.** Stable instructions, skill catalog and tool schemas
+   first; user input, retrieved documents and tool results last. No timestamps or
+   per-user values at the top; never pad to reach the caching threshold.
+3. **Output budget.** Set `max_output_tokens` close to the real need and reasoning
+   effort per decision 3; both count against TPM.
+4. **Tool outputs.** Return only the fields the model needs; they are re-sent on
+   every later turn.
+
+Record the budget as the optional `token_budget:` block in SPEC § 12 (tool surface,
+measured catalog tokens, cache strategy, output budget, evidence path).
+`threadlight-production-ready` `COST-008` reads it as an advisory finding only.
+Levers, runtime applicability and the per-task cost model:
+[`threadlight-consumption-iq/references/token-economics/README.md`](../../threadlight-consumption-iq/references/token-economics/README.md).
+
+---
+
 ## Where the decision lands
 
 The seven values populate **`specs/foundation.md` § 2 (Model & capacity)**, which

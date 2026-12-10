@@ -7,7 +7,7 @@ description: >-
   value page for the process owner and sponsor (pilot_value.py). Not for
   deployment, runtime implementation, model evaluation or hub provisioning.
 metadata:
-  version: "0.16.1"
+  version: "0.17.0"
 ---
 
 # Threadlight Production Ready — paving the path to production
@@ -157,7 +157,7 @@ The skill exposes an **explicit production-onboarding workflow**:
 
 1. **Assess (always safe, always read-only).** A Python script
    (`scripts/production_ready.py`) inventories your target Azure
-   subscription/resource group, scores it against 199 findings spanning 13
+   subscription/resource group, scores it against 200 findings spanning 13
    production-readiness pillars, and emits the scorecard/report plus an
    `apply-plan.json` that names every must-fix gap and the remediation recipe
    that closes it.
@@ -365,7 +365,10 @@ is ever expected to be there.
 **Forecast evidence is always preserved.** `COST-005` (projection artefact
 present + fresh), `COST-006` (unaddressed recommendations) and `COST-007`
 (meter coverage) keep reading `docs/cost-projection.md` +
-`specs/cost-manifest.json` exactly as before. Nothing about reconciliation
+`specs/cost-manifest.json` exactly as before. `COST-008` (token budget) is
+advisory: always reported, never scored and not counted in verification
+coverage; it says whether SPEC § 12 declares a `token_budget` with a
+measurement file, never a saving. Nothing about reconciliation
 changes, gates, or reinterprets them: a pilot that never collects a single
 actual still scores the full forecast surface, and the projected monthly total
 still lands in the report.

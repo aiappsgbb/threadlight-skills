@@ -73,6 +73,7 @@ def known_names() -> set[str]:
         names |= set(catalog)
     deps = json.loads((SHARED / "skill-dependencies.json").read_text(encoding="utf-8"))
     names |= set(deps["custom_catalog"]["skills"])
+    names |= {port["skill"] for port in deps["custom_catalog"].get("later_ports", [])}
     return names
 
 
