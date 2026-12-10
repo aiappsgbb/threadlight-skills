@@ -17,7 +17,7 @@ description: >
   validation (use threadlight-safe-check), hosted-agent runtime testing
   in cloud (use microsoft-foundry).
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # Threadlight — Local Test Loop (no azd up)

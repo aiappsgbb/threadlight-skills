@@ -1,7 +1,8 @@
-# Constraints for agent-framework~=1.13.0 (pulls agent-framework-core[all]).
-# Its unpinned extras drift (agent-framework-azurefunctions 1.0.0 needs core>=1.19), which made
-# 'pip install .[aoai]' unresolvable in Nov 2026. This is the resolved set of the last green e2e
-# run (32300376934, 2026-08-19, Python 3.13 linux). Use: pip install -c constraints.txt -e .[aoai]
+# Optional reproducible lock for the quickstart. Since 0.1.3 the quickstart depends only on the
+# MAF packages it imports (not the `agent-framework` meta-package, whose unpinned
+# agent-framework-core[all] extras made 'pip install .[aoai]' unresolvable in Nov 2026), so a plain
+# install resolves. This is the resolved set of the last green e2e run (32300376934, 2026-08-19,
+# Python 3.13 linux), kept for the E2E workflow. Use: pip install -c constraints.txt -e .[aoai]
 a2a-sdk==1.1.2
 ag-ui-protocol==0.1.20
 agent-framework-a2a==1.0.0b260730

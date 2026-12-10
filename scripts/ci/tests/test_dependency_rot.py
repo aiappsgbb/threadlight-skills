@@ -183,7 +183,33 @@ def test_extras_are_included_in_the_scan() -> None:
     """
     names = {r.name for r in mod.parse_requirements(QUICKSTART)}
     assert "pytest" in names, "pytest only appears in the [test] extra"
-    assert "agent-framework" in names
+    assert "agent-framework-core" in names
+
+
+def test_quickstart_does_not_pull_the_unpinned_maf_all_extra() -> None:
+    """`agent-framework` is a meta-package for `agent-framework-core[all]`.
+
+    `[all]` drags ~30 connector packages with no upper bound, so one connector
+    release that needs a newer core makes `pip install .[aoai]` unresolvable
+    while the quickstart itself is untouched (2026-11: azurefunctions 1.0.0).
+    """
+    for req in mod.parse_requirements(QUICKSTART):
+        assert req.name != "agent-framework", "depend on the MAF packages the code imports"
+        if req.name.startswith("agent-framework"):
+            assert "all" not in req.extras, f"{req} pulls every MAF connector"
+
+
+def test_quickstart_declares_every_maf_package_it_imports() -> None:
+    import re
+
+    pkg = QUICKSTART.parent / "threadlight_quickstart"
+    imported = set()
+    for source in pkg.rglob("*.py"):
+        imported |= set(re.findall(r"^\s*from agent_framework\.(\w+)", source.read_text(), re.M))
+    names = {r.name for r in mod.parse_requirements(QUICKSTART)}
+    assert "agent-framework-core" in names
+    for sub in imported:
+        assert f"agent-framework-{sub}" in names, f"agent_framework.{sub} is imported but not declared"
 
 
 def test_duplicate_requirements_are_deduplicated() -> None:
