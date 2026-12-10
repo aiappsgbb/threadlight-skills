@@ -177,9 +177,10 @@ decision rule in
 [`model-selection.md`](../../../threadlight-design/references/model-selection.md)
 (90 % or more on one model: call it directly). For multi-turn conversations,
 session affinity (preview) can keep turns on one model so cache hits keep paying:
-it needs the `Foundry-Features: ModelRouterControls=V1Preview` header, which turns
-on the `adaptive` strategy, plus a `routing_config.session_affinity` with a
-`session_id`; without the header the router ignores `routing_config`. It is
+the `Foundry-Features: ModelRouterControls=V1Preview` header turns on the
+`adaptive` strategy even without `routing_config`, and an explicit
+`routing_config.session_affinity.session_id` is optional; without the header the
+router ignores `routing_config`. It is
 preview, so treat a warm cache as likely, not guaranteed
 ([Learn: routing controls](https://learn.microsoft.com/azure/foundry/openai/how-to/model-router-routing-controls)).
 
