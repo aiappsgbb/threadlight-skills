@@ -7,6 +7,30 @@ field.
 
 ## [Unreleased]
 
+### 2.81.1: Pattern 0 quickstart installs again without constraints
+
+- **Why.** The weekly `dependency-rot-watchdog` was red from 2026-11-23:
+  `pip install .[aoai]` of the quickstart could not resolve. The quickstart
+  depended on the `agent-framework` meta-package, which pulls
+  `agent-framework-core[all]`, ~30 connectors with no upper bound; one of them
+  (`agent-framework-azurefunctions` 1.0.0) needs core >= 1.19. The E2E workflow
+  and the README used `constraints.txt`, but `threadlight-local-test`'s
+  bootstrap (`pip install -e .../quickstart`) and `Makefile.demo` did not.
+- **Fix** (quickstart 0.1.3, `threadlight-local-test` 1.4.1). Depend only on the
+  MAF packages the code imports: `agent-framework-core~=1.13.0`,
+  `agent-framework-foundry~=1.11.0`, `agent-framework-openai~=1.13.0`. Same
+  versions as the last green E2E, 3 MAF packages instead of ~30.
+  `constraints.txt` stays as an optional reproducible lock.
+- **Guard.** `scripts/ci/tests/test_dependency_rot.py` rejects the meta-package
+  and any `[all]` extra, and checks every imported `agent_framework.<sub>` has
+  its `agent-framework-<sub>` declared.
+- **Evidence.** Local, Python 3.13, through an approved package proxy:
+  `pip install --dry-run .[aoai]` failed before (ResolutionImpossible) and
+  resolves after; editable install, 76 quickstart tests, `--check` on
+  `fixture-poc` and every imported MAF symbol pass. No Azure or LLM call.
+  The pins remain single-version (fragile) and behind upstream; bumping MAF is
+  separate work.
+
 ### 2.81.0: governed-write kit passes the post-deploy safe-check probe, live on a private network (#205)
 
 - **Why.** #205 asked for the governed-write example to pass safe-check with the
