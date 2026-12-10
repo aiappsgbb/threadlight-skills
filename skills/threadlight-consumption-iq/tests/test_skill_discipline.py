@@ -37,7 +37,7 @@ def _lower() -> str:
 # ---------------------------------------------------------------------------
 
 def test_version_bumped_to_0_4_0():
-    assert 'version: "0.4.0"' in _text()
+    assert 'version: "0.5.0"' in _text()
 
 
 def test_description_carries_presales_triggers():

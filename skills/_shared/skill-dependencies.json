@@ -776,10 +776,10 @@
       "provenance": "awesome-gbb@88d66161 (MIT)",
       "exception": {
         "reason": "Token levers behind cost per correctly completed business task (deferred tool loading, cache-friendly prefixes, reasoning/output budgets, compaction, model router fee economics) have no product skill.",
-        "official_tag_checked": "v1.2.147",
-        "observation": "v1.2.147 .github/plugins: 'defer_loading' 0 files, 'prompt_cache' 0, 'cached_tokens' 0, 'routing fee' 0, 'model router' 0; 'tool_search' 4 files, all Foundry Toolbox tool search (microsoft-foundry/foundry-agent/toolbox, create/references/skills/skill-toolbox-attach.md), a different feature; 'prompt cach' 1 file (microsoft-foundry/quota/references/capacity-planning.md:74, a capacity rule of thumb); azure-cost cost-analysis/references/ai-cost-analysis.md covers cost attribution, not token levers."
+        "official_tag_checked": "v1.2.113",
+        "observation": "v1.2.113 .github/plugins: 'prompt_cache' 0 files, 'cached_tokens' 0, 'routing fee' 0, 'model router' 0; 'defer_loading' 1 file (foundry-iq/helpers/_cleanup_dependencies.py:306, a tool-field filter, not guidance); 'tool_search' 4 files, all Foundry Toolbox tool search (microsoft-foundry/foundry-agent/toolbox, create/references/skills/skill-toolbox-attach.md), a different feature; 'prompt cach' 1 file (microsoft-foundry/quota/references/capacity-planning.md:74, a capacity rule of thumb); azure-cost cost-analysis/references/ai-cost-analysis.md covers cost attribution, not token levers."
       },
-      "note": "Ported reference, not a skill. Measurement scripts were not ported (paid live calls); threadlight-router-bench workload measures router arms."
+      "note": "Ported reference, not a skill. Measurement scripts were not ported (paid live calls); threadlight-router-bench workload measures router arms. Re-checked at v1.2.147 (2026-12-10): 'defer_loading' 0 files, other counts unchanged; still no coverage."
     },
     "web-experience-design": {
       "label": "out-of-product-scope",

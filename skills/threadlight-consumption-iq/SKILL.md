@@ -16,7 +16,7 @@ description: >-
   rightsizing outside a pilot (use cost-analysis / cost-governance /
   cost-optimization); Bicep mutation (use threadlight-deploy).
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Threadlight Consumption IQ — post-deploy cost projection + SKU diff

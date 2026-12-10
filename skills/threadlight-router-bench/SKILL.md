@@ -16,7 +16,7 @@ description: >-
   FOR: dispatching or fixing the e2e workflow — use threadlight-cicd; running
   evals/redteam/govern legs — use those skills; live agent runtime monitoring.
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # Threadlight Router-Bench — learn from any CI run, then (optionally) price it

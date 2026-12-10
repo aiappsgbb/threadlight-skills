@@ -7,7 +7,7 @@ description: >-
   value page for the process owner and sponsor (pilot_value.py). Not for
   deployment, runtime implementation, model evaluation or hub provisioning.
 metadata:
-  version: "0.16.1"
+  version: "0.17.0"
 ---
 
 # Threadlight Production Ready — paving the path to production

@@ -7,6 +7,36 @@ field.
 
 ## [Unreleased]
 
+### 2.82.0: token economics ported into consumption-iq, router-bench, design and production-ready
+
+- **Why.** Threadlight answered *how much* a pilot costs (`threadlight-consumption-iq`)
+  and *which model* (`threadlight-router-bench`) but not *why a task needs the tokens
+  it pays for*. The awesome-gbb token economics guidance (1.2.2, commit `88d66161`)
+  had no official equivalent at azure-skills `v1.2.113` (re-checked at `v1.2.147`),
+  so per the official-first policy it is ported as a Threadlight-owned reference,
+  not a new skill.
+- **Change.** New `skills/threadlight-consumption-iq/references/token-economics/`
+  (README + MIT `PROVENANCE.md`): per-inference cost model, cost per correctly
+  completed business task (same definition as `model-selection.md`), lever ladder,
+  deferred tool loading with the measured exceptions, router fee economics, and a
+  runtime applicability table for the MAF and Copilot SDK hosted agents from
+  official docs (MAF `tool_search`: not documented; Copilot SDK: MCP `deferTools`
+  documented, BYOK applicability not documented; cache-preserving tool changes
+  are CAPI-only). The measurement scripts were not ported (paid live calls).
+  `skill-dependencies.json` records it under `custom_catalog.later_ports`.
+  `threadlight-consumption-iq` 0.5.0 links it; `threadlight-router-bench` 0.2.1
+  reads the router verdict against the fee; `threadlight-design` 1.14.0 adds the
+  *Context and tool-surface budget* guidance and an optional SPEC § 12
+  `token_budget` block; `threadlight-production-ready` 0.17.0 adds `COST-008`, a
+  new **advisory** finding class (always reported, never scored, not counted in
+  verification coverage or the go-live recommendation). The MAF
+  `prompt-caching.md` PTU-M row now matches Learn (GPT-6+ supports breakpoints on
+  PTU-M).
+- **Guard.** `test_cost_008.py` (states, § 12 isolation, path containment, no
+  effect on score/coverage/recommendation); port and manifest tests cover
+  `later_ports`; `technical-guidance.test.js` checks the runtime table and links.
+  No live measurement was run.
+
 ### 2.81.2: production-ready sibling skills described as residual, not planned (#35)
 
 - **Why.** #35 (June) gated production-ready on four awesome-gbb skills
