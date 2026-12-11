@@ -7,7 +7,7 @@ description: >
   governance requiring deployed enforcement evidence. Not for deployment
   orchestration (threadlight-deploy) or general agent evaluations (microsoft-foundry).
 metadata:
-  version: "1.4.1"
+  version: "1.4.2"
 ---
 
 ## Presenter-ready consumer gate
@@ -984,4 +984,5 @@ declaring victory.
 
 ## References
 
+- [`../_shared/foundry-autopilot.md`](../_shared/foundry-autopilot.md) — evidence a reviewer should expect for a Foundry autopilot blueprint (preview): offline items this repo checks, live items that need a Frontier tenant
 - `scripts/safe_check.py` — the single-file CLI implementation

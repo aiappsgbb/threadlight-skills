@@ -206,6 +206,20 @@ harness_fit:                            # REQUIRED when agent_type: harness: eve
 voice_frontend: none                    # none | hosted-voice. Opt-in voice front-end (Foundry Hosted Voice, preview) on the hosted agent; item 2c
 voice_name: null                        # optional with voice_frontend: hosted-voice: Azure voice, e.g. it-IT-IsabellaMultilingualNeural (default en-US-AvaMultilingualNeural; multilingual voices speak the caller language)
 voice_hold_text: null                   # optional with voice_frontend: hosted-voice: hold message spoken during slow tool turns, in the voice's language
+autopilot_publish: none                 # none | blueprint. Opt-in Foundry autopilot blueprint (preview) published from the hosted agent; item 2e
+autopilot_opt_in_source: null           # REQUIRED with autopilot_publish: blueprint: must be `user` (an agent-written value is not an opt-in)
+autopilot_opt_in_evidence: null         # REQUIRED with autopilot_publish: blueprint: quote of the user's request for an agent that acts as itself in Microsoft 365
+autopilot_fit:                          # REQUIRED with autopilot_publish: blueprint: any disqualifier or null refuses it (runtime-policy.json autopilot_disqualifiers)
+  acts_as_itself_in_m365: null          # false disqualifies: an assistive or background service agent fits instead
+  pattern: null                         # group | company-wide | personal
+  channel_path: null                    # native-activity | responses-channel (not documented for autopilots); invocations disqualifies
+  m365_write_seam: null                 # none | governed-mcp; anything else disqualifies
+  manager_named: null                   # false disqualifies: every instance needs a manager
+  frontier_enrolled: null               # prerequisite: unknown or false keeps the blueprint not tenant-ready
+  agent365_terms_accepted: null         # prerequisite
+  m365_copilot_or_agent365_license: null  # prerequisite
+  frontier_seat_available: null         # prerequisite: one Frontier seat per hired instance
+  tenant_admin_approver: null           # prerequisite: global-administrator | ai-administrator
 deployment_target: demo-sandbox         # demo-sandbox | customer-pilot | production-bound
 ```
 
@@ -225,7 +239,12 @@ deployment_target: demo-sandbox         # demo-sandbox | customer-pilot | produc
 > same kind of user opt-in: `harness_opt_in_source: user`, `harness_opt_in_evidence`,
 > `preview_acknowledged: true` and a complete `harness_fit` record. An agent-written
 > `agent_type: harness` without that user provenance is not an opt-in, and any
-> disqualifier forces `hosted`. Never record other preview-only Foundry features or Voice Live
+> disqualifier forces `hosted`. Record `autopilot_publish: blueprint` (Foundry autopilot,
+> preview) only when the user needs the agent to act as itself in Microsoft 365, on the
+> same kind of opt-in: `autopilot_opt_in_source: user`, `autopilot_opt_in_evidence`,
+> `preview_acknowledged: true` and an `autopilot_fit` record; `agent_type` stays `hosted`.
+> An agent-written `autopilot_publish` without that user provenance is not an opt-in.
+> Never record other preview-only Foundry features or Voice Live
 > calls from application code. Never record an agent loop in ACA, App Service, Functions or
 > web-app code as a hosting shape. Those are not supported. Functions, ACA jobs and Container Apps are auxiliary compute only:
 > the UI, a thin proxy, MCP tool servers or jobs.

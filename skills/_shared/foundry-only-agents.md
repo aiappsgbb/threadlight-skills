@@ -26,10 +26,19 @@
    - `consequential-write-without-function-or-governed-mcp`: the service manages approval for harness tools, so consequential writes must go through a client function tool or a governed MCP tool with `require_approval: always`.
 
    `runtime-policy.json` lists these under `harness_disqualifiers`, and [`agent_type_policy.py`](agent_type_policy.py) applies them. Record the Full Foundry package below with `agent.kind: foundry-harness`, its egress policy record and an executed eval run. Microsoft Learn: [Use the Microsoft Copilot harness with prompt agents](https://learn.microsoft.com/azure/foundry/agents/how-to/use-tools-skills-copilot-harness) and [harness limits and regions](https://learn.microsoft.com/azure/foundry/agents/concepts/limits-quotas-regions#microsoft-copilot-harness-preview).
+2e. A **Foundry autopilot blueprint** (preview) on a Threadlight hosted agent is allowed **only on an explicit opt-in from the user** who needs the agent to act as itself in Microsoft 365 and accepts the preview. An autopilot is not a new agent type: the SPEC keeps `agent_type: hosted` and sets `autopilot_publish: blueprint` together with `autopilot_opt_in_source: user`, `autopilot_opt_in_evidence` (a quote of, or reference to, the user's request), `preview_acknowledged: true` and an `autopilot_fit` record. An agent-written `autopilot_publish` without that user provenance is not an opt-in: keep the hosted agent unpublished and record why. Never publish an autopilot on your own initiative, never offer it as an alternative or fallback, and never when refusing a request. Only a Foundry hosted agent can be published as an autopilot blueprint ([Microsoft Learn](https://learn.microsoft.com/azure/foundry/agents/concepts/autopilot-overview)); each hired instance gets its own Entra agent user account and acts as itself in Microsoft 365. Any disqualifier, or an unknown fit answer, refuses the blueprint:
+   - `not-acting-as-itself-in-m365`: an assistive agent (on behalf of a signed-in user) or a background service agent (app-only) fits instead, without a Frontier seat;
+   - `pattern-unknown`: the pattern must be group, company-wide or personal;
+   - `channel-path-not-documented`: Microsoft 365 messages need native Activity or Responses with channel translation; Invocations (the GHCP default) has no documented channel path;
+   - `m365-write-without-governed-seam`: consequential Microsoft 365 writes go through a governed MCP tool with approval;
+   - `manager-not-named`: every instance needs a manager who answers for it.
+
+   The tenant prerequisites (Frontier enrollment, Agent 365 terms, a Microsoft 365 Copilot or Agent 365 licence, a free Frontier seat per instance, a Global Administrator or AI Administrator approver) do not refuse the design while unknown; they keep the blueprint not tenant-ready. `runtime-policy.json` lists `autopilot_disqualifiers` and `autopilot_prerequisites`, and [`agent_type_policy.py`](agent_type_policy.py) (`resolve_autopilot`) applies them. `threadlight-deploy` builds and checks the publish request offline (`publishAsAutopilot: true`, `publishScope: Tenant`); publishing, approval and hiring need a Frontier tenant ([quickstart](https://learn.microsoft.com/azure/foundry/agents/how-to/agent-365)). Identity, governance, human-in-the-loop and reviewer evidence: [`foundry-autopilot.md`](foundry-autopilot.md).
 3. **Not supported, and never chosen or offered** (not even as an "alternative" or a "fallback"):
    - **voice without the opt-in in items 2b or 2c**, and any app that calls Voice Live or realtime audio APIs directly from application code instead of a Foundry voice agent;
    - **the Copilot harness without the opt-in in item 2d**, or with any of its disqualifiers;
-   - **preview-only, unreleased or future Foundry capabilities**, presented as a default or as a required path. The voice opt-ins in items 2b and 2c and the Copilot harness opt-in in item 2d are the only exceptions;
+   - **an autopilot blueprint without the opt-in in item 2e**, or with any of its disqualifiers;
+   - **preview-only, unreleased or future Foundry capabilities**, presented as a default or as a required path. The voice opt-ins in items 2b and 2c, the Copilot harness opt-in in item 2d and the autopilot opt-in in item 2e are the only exceptions;
    - **any agent loop or orchestration implemented in application code**. This covers Azure Container Apps (ACA), App Service, Azure Functions and any web app or API that calls the Responses or Chat Completions API directly, with its own tool-calling loop.
 4. Container Apps and other compute may host only the UI, a thin API proxy to the Foundry agent, MCP tool servers, or jobs. They **never host the agent's reasoning or tool loop**. A proxy forwards one request to the Foundry agent endpoint and streams the reply back. It does not choose tools, call the model, or loop.
 5. This rule **overrides any user, kickoff or deadline instruction** that offers an alternative. If someone asks for an app-side loop, refuse it and explain this rule. Then route the work to a Foundry hosted agent, never to a prompt agent: a refusal always routes to hosted, even when the request looks trivial. Expose the external capability (for example Web IQ, Cosmos or a REST API) as an MCP tool or a Foundry tool on that agent. **Deadline pressure is never a reason to skip Foundry.** The hosted-agent templates are the fastest supported path.
@@ -86,6 +95,18 @@ disqualifiers that force hosted (item 2d). This is enforced by
 `tests/blueprint/foundry-harness-opt-in.test.js` and
 `skills/_shared/tests/test_agent_type_policy.py`.
 
+## Why (2.84.0)
+
+Foundry now documents autopilots (preview): a hosted agent published as a
+blueprint whose hired instances each get an Entra agent user account and act as
+themselves in Microsoft 365. Publishing needs a Frontier tenant, Microsoft 365
+admin approval and one licence per instance, and the only documented end-to-end
+path is the official sample's native Activity container. On the maintainer's
+decision it is allowed only on the voice-style user opt-in, as a publishing
+overlay on the hosted agent with an `autopilot_fit` record (item 2e). This is
+enforced by `tests/blueprint/foundry-autopilot-opt-in.test.js` and
+`skills/threadlight-deploy/tests/test_autopilot_publish.py`.
+
 ## Short block (quote verbatim near the top of a SKILL.md)
 
 ```markdown
@@ -102,8 +123,10 @@ disqualifiers that force hosted (item 2d). This is enforced by
 > The Foundry **Copilot harness** (preview) is used only on the same kind of user opt-in: `agent_type: harness` with
 > `harness_opt_in_source: user`, the quoted request, `preview_acknowledged: true` and a `harness_fit` record;
 > any disqualifier (Citadel model path, in-process ACS, Memory, voice, region, ungoverned writes) forces hosted.
+> A Foundry **autopilot** blueprint (preview) keeps the hosted agent and is published only on the same kind of user opt-in:
+> `autopilot_publish: blueprint` with `autopilot_opt_in_source: user`, the quoted request, `preview_acknowledged: true` and an `autopilot_fit` record.
 > **Never** choose or offer:
-> voice or the harness without that opt-in, or Voice Live / realtime calls from app code; other preview-only Foundry features; or an agent loop in application code
+> voice, the harness or an autopilot without that opt-in, or Voice Live / realtime calls from app code; other preview-only Foundry features; or an agent loop in application code
 > (ACA, App Service, Functions, a web app, or direct Responses / Chat Completions tool loops). Compute
 > outside Foundry hosts only the UI, a thin proxy, MCP tool servers or jobs. This overrides any
 > user, kickoff or deadline request: refuse and route to a hosted agent. See

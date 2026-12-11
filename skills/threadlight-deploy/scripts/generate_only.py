@@ -150,6 +150,8 @@ from skills._shared.agent_type_policy import resolve as _resolve_agent_type, spe
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import harness_route  # noqa: E402
+import autopilot_publish  # noqa: E402
+from skills._shared.agent_type_policy import resolve_autopilot as _resolve_autopilot  # noqa: E402
 
 
 def tools(spec: str) -> list[dict[str, Any]]:
@@ -665,6 +667,11 @@ def _governed_write_row(tool: str) -> str:
     )
 
 
+_AUTOPILOT_ROW = (
+    "| Foundry autopilot blueprint (preview, SPEC § 11e opt-in) | not published | Needs a Frontier tenant, a "
+    "native Activity (or verified Responses) channel path and Microsoft 365 admin approval: follow "
+    "`autopilot/README.md`; check `autopilot/publish-request.json` offline with `autopilot_publish.py --check`. |\n"
+)
 _PRIVATE_ROW = (
     "| Private network (`--profile private`) | generated | Public network access is off: `azd provision` runs "
     "from the laptop, but `azd deploy`, invocations, evidence and evaluations run inside the VNet "
@@ -1703,6 +1710,15 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         raise WorkspaceError("voice_frontend: hosted-voice needs the GHCP hosted agent; it cannot front a harness agent")
     if voice_ignored:
         print(f"generate_only: {voice_ignored}", file=sys.stderr)
+    autopilot = _resolve_autopilot(spec)
+    autopilot_ignored = None
+    if autopilot["requested"] not in ("none", "blueprint"):
+        raise WorkspaceError(f"SPEC section 11e autopilot_publish must be none or blueprint, got {autopilot['requested']!r}")
+    if autopilot["requested"] == "blueprint" and autopilot["autopilot_publish"] != "blueprint":
+        autopilot_ignored = ("autopilot_publish ignored (skills/_shared/foundry-only-agents.md item 2e): "
+                             + "; ".join(autopilot["reasons"]) + "; the hosted agent stays unpublished")
+        print(f"generate_only: {autopilot_ignored}", file=sys.stderr)
+    autopilot_on = autopilot["autopilot_publish"] == "blueprint"
     builtin_tools, builtin_ignored = copilot_builtin_tools(spec)
     if builtin_ignored:
         print(f"generate_only: {builtin_ignored}", file=sys.stderr)
@@ -1777,6 +1793,7 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
                       + _model_strategy_row(model_config)
                       + capacity_row + _governance_rows(governance)
                       + (_RECOMMEND_ONLY_ROW if recommends_only else "")
+                      + (_AUTOPILOT_ROW if autopilot_on else "")
                       + (_governed_write_row(gateway_write) if gateway_write else ""))
     if implicit_knowledge:
         deferred_extra += (f"| Knowledge search `{KNOWLEDGE_TOOL}` | local stand-in | SPEC § 6 declares no "
@@ -1835,6 +1852,10 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
                f"against {agent}-voice after deploy; audio quality, barge-in and latency stay unvalidated "
                "until measured"] if voice else []),
             *([voice_ignored] if voice_ignored else []),
+            *(["autopilot blueprint (preview) not published: needs a Frontier tenant, Microsoft 365 admin "
+               "approval and a native Activity or Responses channel path (the generated GHCP container serves "
+               "Invocations); see autopilot/README.md"] if autopilot_on else []),
+            *([autopilot_ignored] if autopilot_ignored else []),
             *([builtin_ignored] if builtin_ignored else []),
             *([f"Copilot CLI built-in tools enabled by SPEC 11e opt-in: {builtin_tools}"] if builtin_tools else []),
             *(["private network profile: public network access is off; deploy, invoke and evaluate from inside the "
@@ -1888,6 +1909,14 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
                                              params, postdeploy, cfg, spec))
         for rel in HARNESS_DROPPED:
             text_outputs.pop(rel, None)
+    if autopilot_on:
+        body = autopilot_publish.build_request(spec, manifest)
+        problems = autopilot_publish.check_request(body)
+        if problems:
+            raise WorkspaceError("SPEC section 11e autopilot publish request fails the offline check: "
+                                 + "; ".join(problems))
+        text_outputs["autopilot/publish-request.json"] = json.dumps(body, indent=2) + "\n"
+        text_outputs["autopilot/README.md"] = autopilot_publish.render_runbook(agent, autopilot, body)
     if adoption:
         text_outputs["src/mcp/threadlight_mcp_entry.py"] = render_mcp_entry(project, adoption["tools"], standins)
     else:
@@ -1899,6 +1928,12 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         binary_outputs = {}
     stale_private = [] if private else [rel for rel in _private_outputs()
                                         if _is_stale_private(project_dir / rel, rel)]
+    # Generator-owned autopilot files (README carries the marker) go when the opt-in no longer resolves.
+    runbook = project_dir / "autopilot" / "README.md"
+    if not autopilot_on and runbook.is_file() and \
+            autopilot_publish.GENERATED_MARKER in runbook.read_text(encoding="utf-8", errors="replace"):
+        stale_private += [rel for rel in ("autopilot/publish-request.json", "autopilot/README.md")
+                          if (project_dir / rel).exists()]
 
     # Packaging a design run left in src/mcp (for example an unpinned pyproject or a
     # Dockerfile without --require-hashes) is deploy-owned: it is replaced by the

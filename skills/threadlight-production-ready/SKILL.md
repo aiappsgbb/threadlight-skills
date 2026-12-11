@@ -7,7 +7,7 @@ description: >-
   value page for the process owner and sponsor (pilot_value.py). Not for
   deployment, runtime implementation, model evaluation or hub provisioning.
 metadata:
-  version: "0.17.0"
+  version: "0.17.1"
 ---
 
 # Threadlight Production Ready — paving the path to production
@@ -1299,6 +1299,7 @@ sync with the awesome-gbb skill catalog as it evolves.
 | Cost analysis (PAYG vs PTU) | `paygo-ptu-cost-analyzer` | `paygo-*` |
 | SRE Agent + handover recipe | `azure-sre-agent` (with `threadlight-pilot-handover` recipe) | `azure-sre-*` |
 | HITL gate wiring | `threadlight-hitl-patterns` | `threadlight-*` |
+| Foundry autopilot blueprint (preview): identity, consent ceiling, block semantics, reviewer evidence | `_shared/foundry-autopilot.md` | `threadlight-*` |
 
 ## What changed since v0.8.1
 

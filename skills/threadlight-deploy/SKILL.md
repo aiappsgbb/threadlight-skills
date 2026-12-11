@@ -1,22 +1,19 @@
 ---
 name: threadlight-deploy
 description: >-
-  Generate deployment artifacts for a designed Threadlight project on
-  Microsoft Foundry Hosted Agents: container.py, Dockerfile, pyproject.toml,
-  an azd project and deploy-notes.md for one-command `azd up`. Kratos-export
-  mode enriches/validates a Kratos export and backfills evals/. USE FOR:
-  deploy a Threadlight project to Foundry, make this deployable, generate
-  deployment files, Threadlight hosted-agent packaging, azd up for a
-  Threadlight pilot, Kratos export, foundry-agent.zip, backfill evals. DO NOT
-  USE FOR: generic Foundry hosted-agent deploy, invoke or troubleshoot, azd ai
-  agent, model deployment or agent evaluation outside a Threadlight project
-  (use microsoft-foundry); generic Azure app deployment (use azure-prepare /
-  azure-deploy); designing the process (use threadlight-design); Teams bot
-  (use foundry-teams-bot); MCP server deployment (use threadlight-mcp-aca);
-  non-Threadlight GHCP runtime (see references/hosted-agent/ghcp); azd tenant
+  Generate deployment artifacts for a designed Threadlight project on Microsoft Foundry Hosted Agents:
+  container.py, Dockerfile, pyproject.toml, an azd project and deploy notes for one-command `azd up`.
+  Kratos-export mode enriches/validates a Kratos export and backfills evals/. USE FOR: deploy a
+  Threadlight project to Foundry, make this deployable, generate deployment files, Threadlight
+  hosted-agent packaging, azd up for a Threadlight pilot, Kratos export, foundry-agent.zip, backfill
+  evals, Foundry autopilot blueprint. DO NOT USE FOR: generic Foundry hosted-agent deploy, invoke or
+  troubleshoot, azd ai agent, model deployment or agent evaluation outside a Threadlight project (use
+  microsoft-foundry); generic Azure app deploy (use azure-prepare / azure-deploy); designing the
+  process (use threadlight-design); Teams bot (use foundry-teams-bot); MCP server deployment (use
+  threadlight-mcp-aca); non-Threadlight GHCP runtime (see references/hosted-agent/ghcp); azd tenant
   isolation (use threadlight-tenant-isolation).
 metadata:
-  version: "1.9.1"
+  version: "1.10.0"
 ---
 
 # Foundry Hosted Agent Deploy
@@ -34,8 +31,10 @@ metadata:
 > The Foundry **Copilot harness** (preview) is used only on the same kind of user opt-in: `agent_type: harness` with
 > `harness_opt_in_source: user`, the quoted request, `preview_acknowledged: true` and a `harness_fit` record;
 > any disqualifier (Citadel model path, in-process ACS, Memory, voice, region, ungoverned writes) forces hosted.
+> A Foundry **autopilot** blueprint (preview) keeps the hosted agent and is published only on the same kind of user opt-in:
+> `autopilot_publish: blueprint` with `autopilot_opt_in_source: user`, the quoted request, `preview_acknowledged: true` and an `autopilot_fit` record.
 > **Never** choose or offer:
-> voice or the harness without that opt-in, or Voice Live / realtime calls from app code; other preview-only Foundry features; or an agent loop in application code
+> voice, the harness or an autopilot without that opt-in, or Voice Live / realtime calls from app code; other preview-only Foundry features; or an agent loop in application code
 > (ACA, App Service, Functions, a web app, or direct Responses / Chat Completions tool loops). Compute
 > outside Foundry hosts only the UI, a thin proxy, MCP tool servers or jobs. This overrides any
 > user, kickoff or deadline request: refuse and route to a hosted agent. See
@@ -751,6 +750,7 @@ Read these only when the case applies:
   deployment.
 - [`references/gotchas.md`](references/gotchas.md): when an error does not match
   the failure-mode index below.
+- [`references/autopilot-blueprint.md`](references/autopilot-blueprint.md): SPEC § 11e `autopilot_publish: blueprint` (Foundry autopilot, preview; identity and governance in [`../_shared/foundry-autopilot.md`](../_shared/foundry-autopilot.md)).
 
 ---
 

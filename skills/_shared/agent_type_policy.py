@@ -12,10 +12,18 @@ default (``skills/_shared/foundry-only-agents.md`` item 2d).
 from the ``harness_fit`` answers alone (used by threadlight-qualify and the design
 template), without implying any opt-in.
 
+``resolve_autopilot`` and ``autopilot_fit_verdict`` do the same for a Foundry
+autopilot blueprint (preview, item 2e): ``autopilot_publish: blueprint`` keeps
+``agent_type: hosted`` and resolves to ``blueprint`` only on the user's explicit,
+preview-acknowledged opt-in with an ``autopilot_fit`` record and no disqualifier.
+Unknown tenant prerequisites (Frontier, licences, seats, approver) do not refuse
+the design; they keep ``publish_ready`` false.
+
 Stdlib only, so blueprint tests, generate_only and the Cowork qualify bundle can
 all call it.
 
-CLI: ``python skills/_shared/agent_type_policy.py --spec specs/SPEC.md [--json | --verdict-md]``
+CLI: ``python skills/_shared/agent_type_policy.py --spec specs/SPEC.md [--json | --verdict-md |
+--autopilot-json | --autopilot-verdict-md]``
 """
 from __future__ import annotations
 
@@ -160,13 +168,115 @@ def resolve(spec: str, policy: dict[str, Any] | None = None) -> dict[str, Any]:
     return result
 
 
+def _rule_hit(rule: dict[str, Any], raw: Any, hosting: dict[str, Any]) -> bool:
+    answer = raw if raw is None or isinstance(raw, str) else str(raw).lower()
+    if "disqualifies_unless" in rule:
+        return _bool(answer) is not rule["disqualifies_unless"]
+    if "required_value" in rule:
+        return _bool(answer) is not rule["required_value"]
+    return (answer or "").lower() not in rule["allowed_values"]
+
+
+def autopilot_fit_verdict(fit: dict[str, Any] | None, policy: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``{verdict, reasons, disqualifiers, advisories, pending_prerequisites, publish_ready}``.
+
+    ``not-assessed`` without answers, ``not-fit`` on any disqualifier (an unknown answer
+    is a hit), else ``fit``. Tenant prerequisites that are false or unknown are listed in
+    ``pending_prerequisites`` and keep ``publish_ready`` false. A fit verdict is not an
+    opt-in (skills/_shared/foundry-only-agents.md item 2e).
+    """
+    hosting = (policy or load_policy())["agent_hosting"]
+    empty = {"verdict": "not-assessed", "reasons": [], "disqualifiers": [], "advisories": [],
+             "pending_prerequisites": [rule["id"] for rule in hosting["autopilot_prerequisites"]],
+             "publish_ready": False}
+    if not fit:
+        return empty
+    reasons, disqualifiers, pending, advisories = [], [], [], []
+    for rule in hosting["autopilot_disqualifiers"]:
+        raw = fit.get(rule["fit_field"])
+        if _rule_hit(rule, raw, hosting):
+            disqualifiers.append(rule["id"])
+            reasons.append(f"{rule['id']}: autopilot_fit.{rule['fit_field']}={raw!r} ({rule['reason']})")
+    for rule in hosting["autopilot_prerequisites"]:
+        if _rule_hit(rule, fit.get(rule["fit_field"]), hosting):
+            pending.append(rule["id"])
+    for question in hosting["autopilot_fit_questions"]:
+        advisory = question.get("advisory_when")
+        if advisory is not None and str(fit.get(question["field"])).lower() == str(advisory).lower():
+            advisories.append(question["advisory"])
+    return {"verdict": "not-fit" if disqualifiers else "fit", "reasons": reasons, "disqualifiers": disqualifiers,
+            "advisories": advisories, "pending_prerequisites": pending,
+            "publish_ready": not disqualifiers and not pending}
+
+
+def autopilot_verdict_markdown(verdict: dict[str, Any], policy: dict[str, Any] | None = None) -> str:
+    """The SPEC § 11e "Autopilot fit verdict" block (design template)."""
+    hosting = (policy or load_policy())["agent_hosting"]
+    prereq = {rule["id"]: rule["reason"] for rule in hosting["autopilot_prerequisites"]}
+    lines = [f"**Autopilot fit verdict: {verdict['verdict']}** (tenant-ready: "
+             f"{'yes' if verdict['publish_ready'] else 'no'})", "", "| Reason | Kind |", "| --- | --- |"]
+    lines += [f"| {r} | disqualifier |" for r in verdict["reasons"]]
+    lines += [f"| {p}: {prereq[p]} | pending prerequisite |" for p in verdict["pending_prerequisites"]]
+    lines += [f"| {a} | advisory |" for a in verdict["advisories"]]
+    if len(lines) == 4:
+        lines.append("| no disqualifier hit | - |")
+    return "\n".join(lines) + "\n"
+
+
+def resolve_autopilot(spec: str, policy: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``{requested, autopilot_publish, reasons, disqualifiers, advisories, pending_prerequisites, publish_ready}``."""
+    policy = policy or load_policy()
+    hosting = policy["agent_hosting"]
+    requested = (spec_scalar(spec, "autopilot_publish") or hosting["autopilot_publish_default"]).lower()
+    result: dict[str, Any] = {"requested": requested, "autopilot_publish": "none", "reasons": [],
+                              "disqualifiers": [], "advisories": [], "pending_prerequisites": [],
+                              "publish_ready": False}
+    if requested not in hosting["autopilot_publish_values"]:
+        result["reasons"].append(f"autopilot_publish must be one of {hosting['autopilot_publish_values']}")
+        return result
+    if requested == "none":
+        return result
+
+    reasons: list[str] = []
+    kinds = resolve(spec, policy)
+    if {kinds["requested"], kinds["agent_type"]} != {hosting["autopilot_requires_agent_type"]}:
+        reasons.append(f"agent_type {kinds['requested']!r}: only a Foundry hosted agent can be published "
+                       "as an autopilot blueprint")
+    if (spec_scalar(spec, "autopilot_opt_in_source") or "").lower() not in hosting["autopilot_opt_in_source_allowed"]:
+        reasons.append("autopilot_opt_in_source must be 'user' (an agent-written autopilot_publish is not an opt-in)")
+    if not spec_scalar(spec, "autopilot_opt_in_evidence"):
+        reasons.append("autopilot_opt_in_evidence (quote of the user's request) is missing")
+    if (spec_scalar(spec, "preview_acknowledged") or "").lower() != "true":
+        reasons.append("preview_acknowledged must be true (Foundry autopilots are preview)")
+    fit = spec_mapping(spec, "autopilot_fit")
+    if not fit:
+        reasons.append("autopilot_fit record is missing")
+    verdict = autopilot_fit_verdict(fit or {"_": None}, policy)
+    reasons += verdict["reasons"]
+    result.update({"reasons": reasons, "disqualifiers": verdict["disqualifiers"], "advisories": verdict["advisories"],
+                   "pending_prerequisites": verdict["pending_prerequisites"]})
+    if not reasons:
+        result["autopilot_publish"] = "blueprint"
+        result["publish_ready"] = verdict["publish_ready"]
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Resolve SPEC agent_type against runtime-policy.json")
     parser.add_argument("--spec", required=True, help="path to specs/SPEC.md")
     parser.add_argument("--json", action="store_true", help="print the full JSON result")
     parser.add_argument("--verdict-md", action="store_true", help="print the SPEC § 11e harness fit verdict block")
+    parser.add_argument("--autopilot-json", action="store_true", help="print the autopilot blueprint resolution")
+    parser.add_argument("--autopilot-verdict-md", action="store_true",
+                        help="print the SPEC § 11e autopilot fit verdict block")
     args = parser.parse_args(argv)
     spec = Path(args.spec).read_text(encoding="utf-8")
+    if args.autopilot_json:
+        print(json.dumps(resolve_autopilot(spec), indent=2))
+        return 0
+    if args.autopilot_verdict_md:
+        print(autopilot_verdict_markdown(autopilot_fit_verdict(spec_mapping(spec, "autopilot_fit"))), end="")
+        return 0
     if args.verdict_md:
         print(verdict_markdown(fit_verdict(spec_mapping(spec, "harness_fit"),
                                            voice_frontend=spec_scalar(spec, "voice_frontend"))), end="")

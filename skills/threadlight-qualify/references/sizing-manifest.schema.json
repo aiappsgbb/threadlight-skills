@@ -53,6 +53,21 @@
         }
       }
     },
+    "autopilot": {
+      "type": "object",
+      "description": "Foundry autopilot (preview): fit verdict from the runtime-policy.json autopilot_disqualifiers, pending tenant prerequisites and the assistive vs background service vs autopilot choice. Licensing is one Frontier seat per instance and is not priced. A fit verdict is never an opt-in.",
+      "required": ["verdict", "agent_kind", "disqualifiers", "pending_prerequisites", "publish_ready", "licensing"],
+      "properties": {
+        "verdict": {"type": "string", "enum": ["fit", "not-fit", "not-assessed"]},
+        "agent_kind": {"type": "string", "enum": ["autopilot", "assistive-or-background-service", "not-assessed"]},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+        "disqualifiers": {"type": "array", "items": {"type": "string"}},
+        "advisories": {"type": "array", "items": {"type": "string"}},
+        "pending_prerequisites": {"type": "array", "items": {"type": "string"}},
+        "publish_ready": {"type": "boolean"},
+        "licensing": {"type": "string", "minLength": 1}
+      }
+    },
     "harness": {
       "type": "object",
       "description": "Foundry Copilot harness (preview): fit verdict from the runtime-policy.json harness_disqualifiers and its two cost lines, each labelled estimated or measured. A fit verdict is never an opt-in.",
