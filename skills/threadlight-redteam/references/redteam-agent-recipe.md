@@ -101,6 +101,22 @@ Normalize the run output to `redteam/scan-result.json`:
 }
 ```
 
+If the scan does not cover a core category (for example jailbreak, direct or
+indirect injection, or exfiltration outside a cloud red-teaming region), fill
+it with the shipped reference probe instead of a new regex scorer, and keep the
+source of each category:
+
+```bash
+python3 skills/threadlight-redteam/scripts/reference_probe.py score \
+  --responses build/probe-responses.json --protected-marker "$STAGING_PROMPT_CANARY" \
+  --merge redteam/ai-red-teaming-agent.json --out redteam/scan-result.json
+```
+
+The merged summary sets `tool: "mixed"` and `category_sources`; the manifest and
+report then show which categories rest on the weaker reference-probe evidence.
+Cloud red teaming regions and supported agents:
+[AI Red Teaming Agent](https://learn.microsoft.com/azure/foundry/concepts/ai-red-teaming-agent).
+
 Then emit threadlight evidence:
 
 ```bash

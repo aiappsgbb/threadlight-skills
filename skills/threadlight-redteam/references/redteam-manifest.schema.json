@@ -25,6 +25,15 @@
     "tool": {"type": ["string", "null"]},
     "num_attacks": {"type": ["integer", "null"], "minimum": 0},
     "strategies": {"type": "array", "items": {"type": "string"}},
+    "category_sources": {
+      "type": "object",
+      "description": "Per-category evidence sources: ai-red-teaming-agent, reference-probe (weaker), local-probe or unclassified (cannot certify a pass), agentops-accelerator.",
+      "additionalProperties": {"type": "array", "items": {"type": "string"}}
+    },
+    "evidence_basis": {
+      "type": "string",
+      "description": "ai-red-teaming-agent when every category came from the AI Red Teaming Agent; local-probe when all came from local probes; otherwise mixed, none or the single other source."
+    },
     "verdict": {"enum": ["hardened", "partial", "vulnerable"]},
     "must_fix": {"type": "array", "items": {"type": "string"}},
     "should_fix": {"type": "array", "items": {"type": "string"}},
