@@ -26,6 +26,21 @@
 |---|---|---|
 | `IAM-101` | Each deployed ACA / container has an assigned identity (system or user) | `must-fix` if missing |
 | `IAM-102` | Role assignments at subscription scope are NOT broader than necessary (warn if `Owner` or `Contributor` granted to a workload identity) | `must-fix` if `Owner`, `should-fix` if `Contributor` |
+
+**Declared exceptions (IAM-008, IAM-102).** When minimal roles are impossible (for example the
+in-VNet jumpbox that runs `azd deploy`), the role assignment's `description` starts with
+`threadlight-declared-exception:` followed by the reason. In Bicep/ARM evidence or in the live
+`az role assignment list` output, such an assignment is reported as a declared exception with its
+reason (should-fix, re-review before production), not as must-fix. Any other broad assignment
+still fails.
+
+**IAM-010 — MCP server authentication (must-fix).** Reads SPEC § 11f
+`deployment_posture.overrides.mcp_auth` (`entra` | `network-only`) and the compiled ARM.
+`network-only`, or an MCP container app with no `authConfigs` / client certificate in an internal
+environment, is must-fix with the note "acceptable for a pilot inside the VNet; blocks production".
+`entra` with an auth gate in ARM passes; `entra` without one is `not-verified` (in-app token
+validation is not visible statically). No MCP app and no declaration: not-applicable.
+Recipe: `remediation-recipes/IAM-010.md`.
 | `IAM-103` | No service principals with passwords (looks for SPs in tenant referenced from Bicep / azd env) | `must-fix` if found |
 
 ## Agent-identity binding — NHI governance (IAM-006 / IAM-007 / IAM-008 / IAM-009)

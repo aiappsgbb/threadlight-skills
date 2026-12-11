@@ -718,6 +718,7 @@ FINDING_CATALOG: dict[str, dict[str, Any]] = {
     "IAM-007": {"title": "Agent identity declares a responsible owner", "pillar": "identity-access", "severity": "should-fix", "tier": 0},
     "IAM-008": {"title": "Agent identity scope is least-privilege", "pillar": "identity-access", "severity": "must-fix", "tier": 0},
     "IAM-009": {"title": "Agent identity lifecycle (expiry/review) is declared", "pillar": "identity-access", "severity": "should-fix", "tier": 0},
+    "IAM-010": {"title": "MCP server authenticates callers (not network isolation only)", "pillar": "identity-access", "severity": "must-fix", "tier": 0},
     "IAM-101": {"title": "Role assignments observed in-target match Bicep", "pillar": "identity-access", "severity": "must-fix", "tier": 1},
     "IAM-102": {"title": "No Owner/Contributor on workload identity", "pillar": "identity-access", "severity": "must-fix", "tier": 1},
     "IAM-103": {"title": "Conditional access / Entra policies considered", "pillar": "identity-access", "severity": "should-fix", "tier": 1, "experimental": True},
@@ -829,7 +830,7 @@ FINDING_CATALOG: dict[str, dict[str, Any]] = {
     "SUP-103": {"title": "ACR has Microsoft Defender enabled", "pillar": "supply-chain", "severity": "should-fix", "tier": 1, "experimental": True},
 
     # ---- cost
-    "COST-001": {"title": "SPEC sec 10 declares pricing plan (PAYG vs PTU)", "pillar": "cost", "severity": "must-fix", "tier": 0},
+    "COST-001": {"title": "SPEC declares pricing plan (PAYG vs PTU)", "pillar": "cost", "severity": "must-fix", "tier": 0},
     "COST-002": {"title": "Budget thresholds declared", "pillar": "cost", "severity": "must-fix", "tier": 0},
     "COST-003": {"title": "Cost owner documented", "pillar": "cost", "severity": "should-fix", "tier": 0},
     "COST-004": {"title": "Idle scale-down configured for ACA / Functions", "pillar": "cost", "severity": "should-fix", "tier": 0},
@@ -1081,16 +1082,32 @@ def _read_json(path: Path) -> Any | None:
         return None
 
 
+def _is_catalog_copy(rel_parts: tuple[str, ...]) -> bool:
+    """A vendored copy of this skill catalog inside a pilot repo (`.tlcat/`,
+    `skills/threadlight-*`, `skills/_shared`) is not project evidence (B6)."""
+    if ".tlcat" in rel_parts:
+        return True
+    for a, b in zip(rel_parts, rel_parts[1:]):
+        if a == "skills" and (b.startswith("threadlight-") or b == "_shared"):
+            return True
+    return False
+
+
 def _glob_repo(root: Path, *patterns: str) -> list[Path]:
     out: list[Path] = []
     for pat in patterns:
         out.extend(root.rglob(pat))
-    return [
-        p for p in out
-        if ".git" not in p.parts
-        and "node_modules" not in p.parts
-        and p.name not in EXCLUDE_GLOBS
-    ]
+    kept = []
+    for p in out:
+        try:
+            rel = p.relative_to(root).parts
+        except ValueError:
+            rel = p.parts
+        if (".git" in rel or "node_modules" in rel or p.name in EXCLUDE_GLOBS
+                or _is_catalog_copy(rel)):
+            continue
+        kept.append(p)
+    return kept
 
 
 # ---------------------------------------------------------------------------
@@ -1611,20 +1628,58 @@ def _scan_spec_section_12(spec_text: str) -> dict[str, str | None]:
     m = re.search(r"##\s*12\.?\s+Production\s+Readiness(.+?)(?=\n##\s+\d|\Z)", spec_text, re.I | re.S)
     if not m:
         return out
-    section = m.group(1)
+    # Blockquotes are the template's guidance (`> … default to
+    # \`target_posture: standard-ai-gateway\``), not declared values.
+    section = "\n".join(line for line in m.group(1).splitlines()
+                        if not line.lstrip().startswith(">"))
+    # The label may be bold on either side of the separator, as the design
+    # template writes it (`- **rto**: \`4h\``) or as prose (`**Target posture:** x`).
+    sep = r"\s*\**\s*[:=]\s*\**[ \t]*"
     patterns = {
-        "target_posture": r"(?:target[ _-]posture|target_posture)\s*[:=]\s*\*?\*?([a-z0-9_\-]+)",
-        "rto": r"\brto\b\s*[:=]\s*\*?\*?([^\n*]+)",
-        "rpo": r"\brpo\b\s*[:=]\s*\*?\*?([^\n*]+)",
-        "sla": r"\bsla\b\s*[:=]\s*\*?\*?([^\n*]+)",
-        "incident_owner": r"incident[ _-]owner\s*[:=]\s*\*?\*?([^\n*]+)",
-        "residency": r"residency\s*[:=]\s*\*?\*?([^\n*]+)",
+        "target_posture": r"\btarget[ _-]posture" + sep + r"(\S[^\n]*)",
+        "rto": r"\brto\b" + sep + r"(\S[^\n]*)",
+        "rpo": r"\brpo\b" + sep + r"(\S[^\n]*)",
+        "sla": r"\bsla\b" + sep + r"(\S[^\n]*)",
+        "incident_owner": r"\bincident[ _-]owner" + sep + r"(\S[^\n]*)",
+        "residency": r"\bresidency\b" + sep + r"(\S[^\n]*)",
     }
     for k, pat in patterns.items():
         mm = re.search(pat, section, re.I)
         if mm:
-            out[k] = mm.group(1).strip().strip("*").strip()
+            out[k] = _spec_field_value(mm.group(1))
+    if out["target_posture"]:
+        tp = re.match(r"[a-z0-9_\-]+", out["target_posture"], re.I)
+        out["target_posture"] = tp.group(0) if tp else None
     return out
+
+
+def _spec_field_value(raw: str) -> str | None:
+    """Value of one `key: value` SPEC field, or None when it is unfilled.
+
+    `\\`4h\\` (comment)` → `4h`. A template line that still lists its
+    alternatives (`\\`4h\\` | \\`1h\\` | …`) is a placeholder, not a value.
+    """
+    raw = raw.strip().strip("*").strip()
+    if not raw:
+        return None
+    ticks = re.findall(r"`([^`]*)`", raw)
+    if len(ticks) >= 2 and re.search(r"`\s*\|\s*`", raw):
+        return None
+    if raw.startswith("`") and ticks:
+        value = ticks[0].strip()
+    else:
+        value = raw.replace("`", "").strip()
+    return value or None
+
+
+# Incident owner values that name nobody (B1: `incident_owner: TBD` must fail).
+_PLACEHOLDER_OWNER_RE = re.compile(
+    r"^\s*(?:tbd|tbc|tba|todo|n/?a|none|unknown|unassigned|pending|open[ -]question|\?+|-+|<[^>]*>)(?=\s|$|[(),;:.])",
+    re.I)
+
+
+def _placeholder_owner(value: str | None) -> bool:
+    return bool(value) and bool(_PLACEHOLDER_OWNER_RE.search(value))
 
 
 def _scan_spec_section_11b(spec_text: str) -> dict[str, str]:
@@ -2992,6 +3047,246 @@ def _as_dict(v: Any) -> dict:
     return v if isinstance(v, dict) else {}
 
 
+
+class _ArmUnknown(Exception):
+    """An ARM expression whose value cannot be known before deployment."""
+
+
+_UNKNOWN = object()
+_ARM_TOKEN = re.compile(r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<num>-?\d+)|(?P<id>[A-Za-z_][A-Za-z0-9_]*)|(?P<p>[(),.\[\]]))")
+
+
+class _ArmScope:
+    """Parameter and variable values of one ARM template, for `condition`.
+
+    Only the subset of ARM template functions that decides whether a resource
+    is deployed is evaluated (parameters, variables, not/and/or, equals, empty,
+    if, bool, true, false). Anything else is unknown, and a resource whose
+    condition is unknown stays in the graph: the evaluator only removes what
+    certainly will not be deployed.
+    https://learn.microsoft.com/azure/azure-resource-manager/templates/conditional-resource-deployment
+    """
+
+    def __init__(self, template: dict, values: dict[str, Any] | None = None) -> None:
+        self._defs = {str(k).lower(): v for k, v in _as_dict(template.get("parameters")).items()}
+        self._vars = {str(k).lower(): v for k, v in _as_dict(template.get("variables")).items()}
+        self._given = {str(k).lower(): v for k, v in (values or {}).items()}
+        self._cache: dict[str, Any] = {}
+        self._busy: set[str] = set()
+
+    # -- values -----------------------------------------------------------
+    def param(self, name: str) -> Any:
+        key = name.lower()
+        if key in self._cache:
+            v = self._cache[key]
+        elif key in self._busy:
+            raise _ArmUnknown(name)
+        else:
+            self._busy.add(key)
+            try:
+                d = _as_dict(self._defs.get(key))
+                if key in self._given:
+                    v = self._given[key]
+                    if not (v is _UNKNOWN):
+                        v = self.value(v)
+                elif "defaultValue" in d:
+                    try:
+                        v = self.value(d["defaultValue"])
+                    except _ArmUnknown:
+                        v = _UNKNOWN
+                else:
+                    v = _UNKNOWN
+                v = self._coerce(v, str(d.get("type") or "").lower())
+            finally:
+                self._busy.discard(key)
+            self._cache[key] = v
+        if v is _UNKNOWN:
+            raise _ArmUnknown(name)
+        return v
+
+    def variable(self, name: str) -> Any:
+        key = name.lower()
+        if key not in self._vars or key in self._busy:
+            raise _ArmUnknown(name)
+        self._busy.add(key)
+        try:
+            return self.value(self._vars[key])
+        finally:
+            self._busy.discard(key)
+
+    @staticmethod
+    def _coerce(v: Any, ptype: str) -> Any:
+        if v is _UNKNOWN or not isinstance(v, str):
+            return v
+        if ptype == "bool":
+            low = v.strip().lower()
+            if low in ("true", "false"):
+                return low == "true"
+            return _UNKNOWN
+        if ptype == "int":
+            return int(v) if re.fullmatch(r"-?\d+", v.strip()) else _UNKNOWN
+        return v
+
+    def value(self, v: Any) -> Any:
+        if isinstance(v, str) and v.startswith("[") and not v.startswith("[["):
+            return self.expr(v[1:-1] if v.endswith("]") else v[1:])
+        if isinstance(v, (dict, list)):
+            raise _ArmUnknown("object")
+        return v
+
+    def condition(self, cond: Any) -> bool | None:
+        """True / False when known, None when the condition is unknown."""
+        try:
+            v = self.value(cond)
+        except _ArmUnknown:
+            return None
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str) and v.strip().lower() in ("true", "false"):
+            return v.strip().lower() == "true"
+        return None
+
+    # -- expression parser ------------------------------------------------
+    def expr(self, text: str) -> Any:
+        toks: list[tuple[str, str]] = []
+        pos = 0
+        text = text.strip()
+        while pos < len(text):
+            m = _ARM_TOKEN.match(text, pos)
+            if not m or m.end() == pos:
+                raise _ArmUnknown(text)
+            kind = m.lastgroup or ""
+            toks.append((kind, m.group(kind)))
+            pos = m.end()
+        val, i = self._parse(toks, 0)
+        if i != len(toks):
+            raise _ArmUnknown(text)
+        return val
+
+    def _parse(self, toks: list[tuple[str, str]], i: int) -> tuple[Any, int]:
+        if i >= len(toks):
+            raise _ArmUnknown("eof")
+        kind, tok = toks[i]
+        if kind == "str":
+            return tok[1:-1].replace("''", "'"), i + 1
+        if kind == "num":
+            return int(tok), i + 1
+        if kind != "id" or i + 1 >= len(toks) or toks[i + 1] != ("p", "("):
+            raise _ArmUnknown(tok)
+        name = tok.lower()
+        i += 2
+        args: list[tuple[list[tuple[str, str]], int, int]] = []
+        if toks[i:i + 1] == [("p", ")")]:
+            i += 1
+        else:
+            while True:
+                start = i
+                i = self._skip(toks, i)
+                args.append((toks, start, i))
+                if i >= len(toks):
+                    raise _ArmUnknown("eof")
+                if toks[i] == ("p", ","):
+                    i += 1
+                    continue
+                if toks[i] == ("p", ")"):
+                    i += 1
+                    break
+                raise _ArmUnknown(toks[i][1])
+        if i < len(toks) and toks[i] in (("p", "."), ("p", "[")):
+            raise _ArmUnknown("member access")
+        return self._call(name, args), i
+
+    def _skip(self, toks: list[tuple[str, str]], i: int) -> int:
+        """Index just past one argument expression (balanced parentheses)."""
+        depth = 0
+        while i < len(toks):
+            tok = toks[i]
+            if tok in (("p", "("), ("p", "[")):
+                depth += 1
+            elif tok in (("p", ")"), ("p", "]")):
+                if depth == 0:
+                    return i
+                depth -= 1
+            elif tok == ("p", ",") and depth == 0:
+                return i
+            i += 1
+        return i
+
+    def _arg(self, arg: tuple[list[tuple[str, str]], int, int]) -> Any:
+        toks, start, end = arg
+        val, i = self._parse(toks[start:end], 0)
+        if i != end - start:
+            raise _ArmUnknown("arg")
+        return val
+
+    def _bool(self, arg: tuple[list[tuple[str, str]], int, int]) -> bool:
+        v = self._arg(arg)
+        if not isinstance(v, bool):
+            raise _ArmUnknown("bool")
+        return v
+
+    def _call(self, name: str, args: list) -> Any:
+        if name == "parameters" and len(args) == 1:
+            return self.param(str(self._arg(args[0])))
+        if name == "variables" and len(args) == 1:
+            return self.variable(str(self._arg(args[0])))
+        if name in ("true", "false") and not args:
+            return name == "true"
+        if name == "not" and len(args) == 1:
+            return not self._bool(args[0])
+        if name in ("and", "or") and args:
+            unknown = False
+            for a in args:
+                try:
+                    b = self._bool(a)
+                except _ArmUnknown:
+                    unknown = True
+                    continue
+                if name == "and" and not b:
+                    return False
+                if name == "or" and b:
+                    return True
+            if unknown:
+                raise _ArmUnknown(name)
+            return name == "and"
+        if name == "equals" and len(args) == 2:
+            return self._arg(args[0]) == self._arg(args[1])
+        if name == "empty" and len(args) == 1:
+            return self._arg(args[0]) in ("", None)
+        if name == "bool" and len(args) == 1:
+            v = self._arg(args[0])
+            if isinstance(v, bool):
+                return v
+            if isinstance(v, str) and v.lower() in ("true", "false"):
+                return v.lower() == "true"
+        if name == "if" and len(args) == 3:
+            return self._arg(args[1]) if self._bool(args[0]) else self._arg(args[2])
+        raise _ArmUnknown(name)
+
+
+_AZD_SUBST = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:=([^}]*))?\}")
+
+
+def _azd_parameter_values(path: Path, azd_env: dict[str, str] | None) -> dict[str, Any]:
+    """Literal values from an azd `main.parameters.json`, after `${VAR=default}`
+    substitution. Without a loaded azd environment an env-backed value is unknown."""
+    data = _read_json(path)
+    params = _as_dict(data.get("parameters")) if isinstance(data, dict) else {}
+    out: dict[str, Any] = {}
+    for name, spec in params.items():
+        if not isinstance(spec, dict) or "value" not in spec:
+            out[name] = _UNKNOWN
+            continue
+        v = spec["value"]
+        if isinstance(v, str) and _AZD_SUBST.search(v):
+            if not azd_env:
+                out[name] = _UNKNOWN
+                continue
+            v = _AZD_SUBST.sub(lambda m: azd_env.get(m.group(1), m.group(2) or ""), v)
+        out[name] = v
+    return out
+
+
 class BicepGraph:
     """Compile-once ARM-graph view over a repo's Bicep files.
 
@@ -3008,9 +3303,13 @@ class BicepGraph:
         Top-level main.bicep files that were compiled.
     """
 
-    def __init__(self, resources: list[dict], source_files: list[Path]) -> None:
+    def __init__(self, resources: list[dict], source_files: list[Path],
+                 excluded_by_condition: list[dict] | None = None) -> None:
         self.resources = resources
         self.source_files = source_files
+        # Resources whose ARM `condition` is false for this deployment's
+        # parameters: declared, but not deployed (B4, gap review 2026-12).
+        self.excluded_by_condition = excluded_by_condition or []
         self._by_type: dict[str, list[dict]] = {}
         for r in resources:
             if not isinstance(r, dict):
@@ -3020,7 +3319,7 @@ class BicepGraph:
                 self._by_type.setdefault(t, []).append(r)
 
     @classmethod
-    def from_repo(cls, root: Path) -> "BicepGraph":
+    def from_repo(cls, root: Path, azd_env: dict[str, str] | None = None) -> "BicepGraph":
         # Pick top-level main.bicep files. Prefer the ones a typical
         # azd-style layout uses: infra/main.bicep, then any *.bicep at root
         # depth ≤ 2. We deliberately don't try to compile every module
@@ -3044,6 +3343,7 @@ class BicepGraph:
             # with "no X declared", which is the correct outcome.
             return cls([], [])
         all_resources: list[dict] = []
+        excluded: list[dict] = []
         first_error: str | None = None
         for main in mains:
             try:
@@ -3076,7 +3376,9 @@ class BicepGraph:
                 arm = json.loads(cp.stdout or "{}")
             except json.JSONDecodeError:
                 continue
-            all_resources.extend(cls._walk(arm.get("resources") or []))
+            params_file = main.with_name(main.stem + ".parameters.json")
+            values = _azd_parameter_values(params_file, azd_env) if params_file.exists() else {}
+            all_resources.extend(cls._walk(arm.get("resources") or [], _ArmScope(arm, values), excluded))
         if first_error and not all_resources:
             # All mains failed to compile and we have no resources at all.
             # That's a degenerate state — surface it so the operator knows
@@ -3086,10 +3388,11 @@ class BicepGraph:
                 f"Fix the Bicep build before running the production-readiness skill. "
                 f"First error: {first_error}"
             )
-        return cls(all_resources, mains)
+        return cls(all_resources, mains, excluded)
 
     @staticmethod
-    def _walk(resources: Any) -> list[dict]:
+    def _walk(resources: Any, scope: "_ArmScope | None" = None,
+              excluded: list[dict] | None = None) -> list[dict]:
         out: list[dict] = []
         # ARM templates with languageVersion >= 2.0 (symbolic names) express
         # `resources` as a MAP {symbolicName: resourceObject}; classic ARM uses
@@ -3104,18 +3407,43 @@ class BicepGraph:
             if not isinstance(r, dict):
                 continue
             rtype = (r.get("type") or "").lower()
+            if scope is not None and "condition" in r and scope.condition(r["condition"]) is False:
+                if excluded is not None:
+                    inner_types: list[str] = []
+                    if rtype == "microsoft.resources/deployments":
+                        tmpl = _as_dict(_as_dict(r.get("properties")).get("template"))
+                        inner_types = sorted({(x.get("type") or "") for x in
+                                              BicepGraph._walk(tmpl.get("resources") or [])})
+                    excluded.append({"type": r.get("type") or "", "name": r.get("name") or "",
+                                     "condition": r.get("condition"), "contains": inner_types})
+                continue
             if rtype == "microsoft.resources/deployments":
                 # Nested template — recurse into properties.template.resources
                 # (itself a MAP under languageVersion 2.0).
-                nested = _as_dict(_as_dict(r.get("properties")).get("template")).get("resources") or []
-                out.extend(BicepGraph._walk(nested))
+                props = _as_dict(r.get("properties"))
+                template = _as_dict(props.get("template"))
+                nested = template.get("resources") or []
+                inner = None
+                if scope is not None:
+                    inner_eval = _as_dict(props.get("expressionEvaluationOptions")).get("scope")
+                    if str(inner_eval or "").lower() == "inner":
+                        passed: dict[str, Any] = {}
+                        for pname, pspec in _as_dict(props.get("parameters")).items():
+                            try:
+                                passed[pname] = scope.value(_as_dict(pspec)["value"])
+                            except (_ArmUnknown, KeyError):
+                                passed[pname] = _UNKNOWN
+                        inner = _ArmScope(template, passed)
+                    else:
+                        inner = scope
+                out.extend(BicepGraph._walk(nested, inner, excluded))
             else:
                 out.append(r)
                 # Some resources nest children inline (list or, under
                 # languageVersion 2.0, a map).
                 kids = r.get("resources")
                 if isinstance(kids, (list, dict)):
-                    out.extend(BicepGraph._walk(kids))
+                    out.extend(BicepGraph._walk(kids, scope, excluded))
         return out
 
     def by_type(self, arm_type: str) -> list[dict]:
@@ -3160,10 +3488,22 @@ class AssessmentTargetScope:
 
 
 def _load_azd_env(root: Path) -> dict[str, str]:
+    """Values of the azd environment the project deploys with.
+
+    `.azure/config.json` `defaultEnvironment` names it; reading every
+    `.azure/*/.env` let another environment's subscription win (B9). Without a
+    default, all env files are merged as before.
+    """
     env_path = root / ".azure"
     azd_env: dict[str, str] = {}
-    if env_path.exists():
-        for envfile in env_path.rglob(".env"):
+    config = _read_json(env_path / "config.json")
+    default_env = config.get("defaultEnvironment") if isinstance(config, dict) else None
+    if isinstance(default_env, str) and default_env and (env_path / default_env / ".env").is_file():
+        envfiles = [env_path / default_env / ".env"]
+    else:
+        envfiles = sorted(env_path.rglob(".env")) if env_path.exists() else []
+    if envfiles:
+        for envfile in envfiles:
             for line in (_read_text(envfile) or "").splitlines():
                 if "=" in line and not line.startswith("#"):
                     k, _, v = line.partition("=")
@@ -3207,7 +3547,7 @@ class RepoContext:
         azd_env = _load_azd_env(root)
         # BicepGraph: hard prerequisite in v0.3.0. May raise PrerequisiteError
         # which main() catches and surfaces with an install hint + exit 2.
-        bicep_graph = BicepGraph.from_repo(root) if bicep else BicepGraph([], [])
+        bicep_graph = BicepGraph.from_repo(root, azd_env) if bicep else BicepGraph([], [])
         return cls(
             root=root,
             bicep_files=bicep,
@@ -3346,7 +3686,7 @@ def _check_network_live(ctx: RepoContext, tiers: dict[int, bool], resolved_postu
     if resolved_posture == POSTURE_CITADEL:
         # NET-501 — v0.3.0 wired: look up the Citadel hub APIM in the RG
         # named by TL_CITADEL_HUB_RG and verify an Access Contract product
-        # exists. NET-502 now fail-closes to the sibling-skill recipe; NET-503 remains experimental.
+        # exists. NET-502 is reported not-verified with the sibling-skill recipe; NET-503 remains experimental.
         hub_rg = os.getenv("TL_CITADEL_HUB_RG")
         if not hub_rg:
             findings.append(_not_verified("NET-501",
@@ -3391,8 +3731,12 @@ def _check_network_live(ctx: RepoContext, tiers: dict[int, bool], resolved_postu
                     findings.append(_mk_finding("NET-501", status="must-fix",
                         detail=f"No Access Contract product found on any APIM in hub RG `{hub_rg}`",
                         evidence_refs=["E-NET-501"]))
-        findings.append(_mk_finding("NET-502", status="must-fix",
-            detail="Citadel-spoke connection check requires the `threadlight-citadel-spoke` sibling skill. Dispatch via the recipe at references/remediation-recipes/NET-502.md."))
+        # Not run here, so not verified: a check that never executed is not a
+        # must-fix (B5). The recipe dispatches the sibling skill that runs it.
+        findings.append(_not_verified("NET-502",
+            "Not run by production-ready: the Citadel-spoke connection check belongs to the "
+            "`threadlight-citadel-spoke` sibling skill. Dispatch via the recipe at "
+            "references/remediation-recipes/NET-502.md."))
         findings.append(_not_verified("NET-503",
             "Tier 5 Citadel/APIM product-policy probe remains experimental (set --include-experimental to enable)"))
     return findings, evidence
@@ -3772,6 +4116,95 @@ SECRET_REGEX = re.compile(r"(?i)(client[_-]?secret|api[_-]?key|password|connecti
 SAS_REGEX = re.compile(r"(?:sig=|sas[_-]?token\s*=)", re.I)
 
 
+DECLARED_EXCEPTION_PREFIX = "threadlight-declared-exception:"
+
+
+def _declared_exception_reason(description: Any) -> str | None:
+    """Reason of a role assignment declared as an accepted exception (C2)."""
+    if not isinstance(description, str):
+        return None
+    text = description.strip()
+    if not text.lower().startswith(DECLARED_EXCEPTION_PREFIX):
+        return None
+    return text[len(DECLARED_EXCEPTION_PREFIX):].strip() or "(no reason given)"
+
+
+def _spec_mcp_auth(spec: str) -> str | None:
+    """SPEC § 11f `deployment_posture.overrides.mcp_auth` (`entra` |
+    `network-only`), or None when absent or still a template placeholder."""
+    sec = _spec_section(spec, "11f")
+    m = re.search(r"^([ \t]*)overrides[ \t]*:[ \t]*\n((?:\1[ \t]+[^\n]*\n?|[ \t]*\n)*)", sec, re.M)
+    if not m:
+        return None
+    mm = re.search(r"^[ \t]*mcp_auth[ \t]*:[ \t]*([^\n#]*)", m.group(2), re.M)
+    if not mm:
+        return None
+    value = mm.group(1).strip().strip("`'\"").strip().lower()
+    if not value or "|" in value:
+        return None
+    return value
+
+
+def _is_mcp_app(app: dict) -> bool:
+    template = _as_dict(_as_dict(app.get("properties")).get("template"))
+    names = [c.get("name") for c in template.get("containers") or [] if isinstance(c, dict)]
+    blob = json.dumps([app.get("name"), app.get("tags"), names]).lower()
+    return "mcp" in blob
+
+
+def _check_mcp_auth(ctx: RepoContext) -> Finding:
+    """IAM-010 — an MCP server reachable only through network isolation.
+
+    Internal ACA ingress keeps the MCP server off the internet, but any caller
+    inside the VNet can invoke its tools. That is an acceptable pilot posture,
+    not a production one (gap review A12). Inputs: SPEC § 11f
+    `deployment_posture.overrides.mcp_auth` and the compiled ARM graph.
+    """
+    declared = _spec_mcp_auth(ctx.spec_text)
+    g = ctx.bicep_graph
+    apps = [a for a in (g.by_type("Microsoft.App/containerApps") if g else []) if _is_mcp_app(a)]
+    auth_configs = g.by_type("Microsoft.App/containerApps/authConfigs") if g else []
+    internal_env = any(
+        _as_dict(_as_dict(e.get("properties")).get("vnetConfiguration")).get("internal") is True
+        for e in (g.by_type("Microsoft.App/managedEnvironments") if g else []))
+
+    def _has_auth(app: dict) -> bool:
+        ingress = _as_dict(_as_dict(_as_dict(app.get("properties")).get("configuration")).get("ingress"))
+        if str(ingress.get("clientCertificateMode") or "").lower() == "require":
+            return True
+        app_name = json.dumps(app.get("name")).lower()
+        return any("mcp" in json.dumps(c.get("name")).lower() or app_name in json.dumps(c).lower()
+                   for c in auth_configs)
+
+    unauthenticated = [a for a in apps if not _has_auth(a)]
+    names = ", ".join(sorted(str(a.get("name")) for a in unauthenticated))
+    pilot_note = ("Acceptable for a pilot inside the VNet; blocks production — add Entra "
+                  "authentication on the MCP endpoint (references/remediation-recipes/IAM-010.md).")
+    if declared == "network-only":
+        return _mk_finding("IAM-010", status="must-fix",
+            detail=("SPEC § 11f declares mcp_auth: network-only — the MCP server relies on "
+                    f"network isolation only. {pilot_note}"))
+    if apps and not unauthenticated:
+        return _mk_finding("IAM-010", status="pass",
+            detail=f"{len(apps)} MCP container app(s) declare an auth gate (authConfigs / client certificate)")
+    if declared == "entra":
+        return _not_verified("IAM-010",
+            "SPEC § 11f declares mcp_auth: entra but the compiled ARM shows no authConfigs or "
+            "client certificate on the MCP app — in-app token validation is not visible "
+            "statically; prove that a call without an Entra token is rejected.")
+    if not apps:
+        return _mk_finding("IAM-010", status="not-applicable",
+            detail="No MCP server container app in compiled ARM and no mcp_auth in SPEC § 11f")
+    if internal_env:
+        return _mk_finding("IAM-010", status="must-fix",
+            detail=(f"MCP server {names} has no authentication: isolation is network-only "
+                    f"(internal Container Apps environment). {pilot_note}"))
+    return _mk_finding("IAM-010", status="must-fix",
+        detail=(f"MCP server {names} has no authentication and its environment is not "
+                "internal — callers outside a private network may reach its tools. Add Entra "
+                "authentication (references/remediation-recipes/IAM-010.md)."))
+
+
 def _check_identity_static(ctx: RepoContext) -> list[Finding]:
     out: list[Finding] = []
     src = ctx.src_text
@@ -3831,6 +4264,7 @@ def _check_identity_static(ctx: RepoContext) -> list[Finding]:
         detail = "No EasyAuth / authConfigs on declared compute (ACA / Web sites) in compiled ARM"
     out.append(_mk_finding("IAM-005", status=status, detail=detail))
     out.extend(_check_agent_identity(ctx))
+    out.append(_check_mcp_auth(ctx))
     return out
 
 
@@ -3858,16 +4292,95 @@ def _check_identity_live(ctx: RepoContext, tiers: dict[int, bool], sub: str | No
             detail=f"{len(ra)} role assignment(s) observed in RG" if ra else "No role assignments in target RG",
             evidence_refs=["E-IAM-101"]))
         # IAM-102: no Owner/Contributor on workload identities (heuristic)
-        broad = [a for a in ra if (a.get("roleDefinitionName") or "") in ("Owner", "Contributor")]
-        findings.append(_mk_finding("IAM-102",
-            status="must-fix" if broad else "pass",
-            detail=f"{len(broad)} Owner/Contributor assignment(s) on RG" if broad else "No Owner/Contributor on RG",
+        # A broad assignment whose description starts with
+        # `threadlight-declared-exception:` is a declared exception (C2):
+        # reported as should-fix with its reason, not must-fix.
+        broad_all = [a for a in ra if (a.get("roleDefinitionName") or "") in ("Owner", "Contributor")]
+        declared = [a for a in broad_all if _declared_exception_reason(a.get("description")) is not None]
+        broad = [a for a in broad_all if a not in declared]
+        declared_note = "; ".join(
+            f"{a.get('roleDefinitionName')} for {a.get('principalName') or a.get('principalId') or '?'}: "
+            f"{_declared_exception_reason(a.get('description'))}" for a in declared)
+        if broad:
+            detail = f"{len(broad)} Owner/Contributor assignment(s) on RG"
+            if declared:
+                detail += f" (plus {len(declared)} declared exception(s): {declared_note})"
+            status = "must-fix"
+        elif declared:
+            status = "should-fix"
+            detail = (f"{len(declared)} Owner/Contributor assignment(s) on RG, all declared "
+                      f"exceptions accepted (re-review before production): {declared_note}")
+        else:
+            status, detail = "pass", "No Owner/Contributor on RG"
+        findings.append(_mk_finding("IAM-102", status=status, detail=detail,
             evidence_refs=["E-IAM-101"]))
     findings.append(_not_verified("IAM-103", "Entra conditional-access policy probe not implemented in v1 — review manually"))
     return findings, evidence
 
 
 # ---- pillar 4: secrets -----------------------------------------------------
+
+
+# An Application Insights connection string identifies where telemetry goes;
+# "Ikey unique identifiers aren't security tokens or security keys":
+# https://learn.microsoft.com/azure/azure-monitor/app/connection-strings
+_APPINSIGHTS_CS_RE = re.compile(
+    r"(?i)(?:applicationinsights[_-]?connection[_-]?string\s*[:=]\s*['\"][^'\"]*['\"]"
+    r"|['\"]InstrumentationKey=[^'\"]*['\"])")
+
+
+def _secret_like(text: str) -> bool:
+    """SECRET_REGEX, minus App Insights connection strings (B7)."""
+    return bool(SECRET_REGEX.search(_APPINSIGHTS_CS_RE.sub("", text or "")))
+
+
+def _git_tracked(root: Path, pathspec: str) -> list[Path] | None:
+    """Files under `pathspec` committed to git, or None when `root` is not a
+    git checkout (or git is unavailable)."""
+    try:
+        cp = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", pathspec],
+                            capture_output=True, text=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if cp.returncode != 0:
+        return None
+    return [root / rel for rel in cp.stdout.split("\0") if rel]
+
+
+_KEYLESS_SPEC_RE = re.compile(r"\bkeyless\b", re.I)
+_SECRET_PLUMBING_RE = re.compile(r"\bsecretRef\b|@Microsoft\.KeyVault\(|keyVaultReference", re.I)
+
+
+def _keyless_design(ctx: "RepoContext") -> tuple[bool, str]:
+    """(True, why) when the design deploys no Key Vault because it holds no
+    secrets: no vault in the deployed ARM graph (conditions honoured), no
+    literal secret or secret reference in code/infra, and a positive keyless
+    signal (`disableLocalAuth: true` in the graph, or SPEC says keyless)."""
+    g = ctx.bicep_graph
+    if g is None or not g.source_files:
+        return False, ""
+    if g.by_type("Microsoft.KeyVault/vaults"):
+        return False, ""
+    if _secret_like(ctx.src_text) or _SECRET_PLUMBING_RE.search(ctx.bicep_text + ctx.src_text):
+        return False, ""
+    local_auth_off = [r for r in g.resources
+                      if _as_dict(r.get("properties")).get("disableLocalAuth") is True]
+    signals = []
+    if local_auth_off:
+        signals.append(f"{len(local_auth_off)} resource(s) with disableLocalAuth=true")
+    if _KEYLESS_SPEC_RE.search(ctx.spec_text):
+        signals.append("SPEC declares keyless auth")
+    if not signals:
+        return False, ""
+    skipped = [e for e in g.excluded_by_condition
+               if any(t.lower() == "microsoft.keyvault/vaults"
+                      for t in [e.get("type") or "", *e.get("contains", [])])]
+    why = "keyless design: " + "; ".join(signals)
+    why += ", no Key Vault deployed"
+    if skipped:
+        why += " (Key Vault declared only behind a false ARM condition)"
+    return True, why
+
 
 def _check_secrets_static(ctx: RepoContext) -> list[Finding]:
     out: list[Finding] = []
@@ -3877,10 +4390,15 @@ def _check_secrets_static(ctx: RepoContext) -> list[Finding]:
     # SEC-001 — graph-verified Key Vault declaration
     kvs = g.by_type("Microsoft.KeyVault/vaults") if g else []
     has_kv = bool(kvs)
-    out.append(_mk_finding("SEC-001",
-        status="pass" if has_kv else "must-fix",
-        detail=f"{len(kvs)} Key Vault resource(s) declared in compiled ARM" if has_kv
-               else "No Microsoft.KeyVault/vaults resource declared in compiled ARM"))
+    keyless, keyless_why = _keyless_design(ctx)
+    if keyless:
+        out.append(_mk_finding("SEC-001", status="not-applicable",
+            detail=f"Not applicable — {keyless_why}"))
+    else:
+        out.append(_mk_finding("SEC-001",
+            status="pass" if has_kv else "must-fix",
+            detail=f"{len(kvs)} Key Vault resource(s) declared in compiled ARM" if has_kv
+                   else "No Microsoft.KeyVault/vaults resource declared in compiled ARM"))
     out.append(_mk_finding("SEC-002",
         status="must-fix" if SECRET_REGEX.search(src) else "pass",
         detail="Literal secrets in repo" if SECRET_REGEX.search(src) else "No literal secrets in repo"))
@@ -3893,7 +4411,10 @@ def _check_secrets_static(ctx: RepoContext) -> list[Finding]:
         status="pass" if has_rotation else "should-fix",
         detail="Rotation strategy mentioned in SPEC" if has_rotation else "No secret rotation policy in SPEC"))
     # SEC-005 — graph-verified soft-delete + purge protection on declared KVs
-    if not kvs:
+    if keyless:
+        out.append(_mk_finding("SEC-005", status="not-applicable",
+            detail=f"Not applicable — {keyless_why}"))
+    elif not kvs:
         out.append(_mk_finding("SEC-005", status="must-fix",
             detail="No Key Vault declared in compiled ARM — cannot check soft-delete/purge"))
     else:
@@ -3907,7 +4428,10 @@ def _check_secrets_static(ctx: RepoContext) -> list[Finding]:
                 detail=(f"{len(bad_soft)}/{len(kvs)} KV(s) missing enableSoftDelete, "
                         f"{len(bad_purge)}/{len(kvs)} missing enablePurgeProtection")))
     # SEC-006 — graph-verified RBAC on declared KVs
-    if not kvs:
+    if keyless:
+        out.append(_mk_finding("SEC-006", status="not-applicable",
+            detail=f"Not applicable — {keyless_why}"))
+    elif not kvs:
         out.append(_mk_finding("SEC-006", status="should-fix",
             detail="No Key Vault declared in compiled ARM — cannot check enableRbacAuthorization"))
     else:
@@ -3918,13 +4442,20 @@ def _check_secrets_static(ctx: RepoContext) -> list[Finding]:
         else:
             out.append(_mk_finding("SEC-006", status="should-fix",
                 detail=f"{len(kvs) - len(rbac_kvs)}/{len(kvs)} KV(s) NOT using RBAC (legacy access policies)"))
-    env_files_with_secrets = False
-    for envf in _glob_repo(ctx.root, ".azure/**/.env"):
-        if SECRET_REGEX.search(_read_text(envf) or ""):
-            env_files_with_secrets = True; break
+    # SEC-007 — only what is committed: a git-ignored `.azure/` is not in the repo.
+    tracked = _git_tracked(ctx.root, ".azure")
+    if tracked is None:
+        env_files = _glob_repo(ctx.root, ".azure/**/.env")
+        scope_note = " (not a git checkout: files on disk scanned)"
+    else:
+        env_files = [p for p in tracked if p.name == ".env" and p.is_file()]
+        scope_note = ""
+    leaking = [p for p in env_files if _secret_like(_read_text(p) or "")]
     out.append(_mk_finding("SEC-007",
-        status="must-fix" if env_files_with_secrets else "pass",
-        detail="Secret-like values in committed .azure env" if env_files_with_secrets else "No secrets in committed .azure envs"))
+        status="must-fix" if leaking else "pass",
+        detail=(f"Secret-like values in committed .azure env: "
+                f"{', '.join(sorted(p.relative_to(ctx.root).as_posix() for p in leaking))}{scope_note}")
+               if leaking else f"No secrets in committed .azure envs{scope_note}"))
     return out
 
 
@@ -3944,9 +4475,15 @@ def _check_secrets_live(ctx: RepoContext, tiers: dict[int, bool], sub: str | Non
         result="ok" if kvs is not None else "error",
         notes=f"{len(kvs) if isinstance(kvs, list) else 0} vaults"))
     if not kvs:
+        keyless, keyless_why = _keyless_design(ctx)
         for fid in fids:
-            findings.append(_mk_finding(fid, status="must-fix",
-                detail="No Key Vaults in target RG", evidence_refs=["E-SEC-101"]))
+            if keyless and kvs is not None:
+                findings.append(_mk_finding(fid, status="not-applicable",
+                    detail=f"No Key Vaults in target RG — not applicable, {keyless_why}",
+                    evidence_refs=["E-SEC-101"]))
+            else:
+                findings.append(_mk_finding(fid, status="must-fix",
+                    detail="No Key Vaults in target RG", evidence_refs=["E-SEC-101"]))
         return findings, evidence
     bad_soft = [v for v in kvs if not (v.get("properties") or {}).get("enableSoftDelete", False)]
     bad_purge = [v for v in kvs if not (v.get("properties") or {}).get("enablePurgeProtection", False)]
@@ -4356,6 +4893,29 @@ def _resolve_assessment_target_scope(
         subscription_source=sub_source,
         resource_group_source=rg_source,
     )
+
+
+def _probe_subscription_context(
+    scope: AssessmentTargetScope,
+    azd_env: dict[str, str],
+) -> tuple[str, str | None]:
+    """(`[ctx]` line naming the subscription live probes use, error or None).
+
+    The CLI account line alone hid which subscription was probed (B9). A probe
+    subscription that differs from the azd environment's is an error: the
+    report would describe another deployment.
+    """
+    azd_sub = _non_empty_scope_text(azd_env.get("AZURE_SUBSCRIPTION_ID"))
+    line = (f"[ctx] probe-sub={scope.subscription_id or '(none)'} "
+            f"(source={scope.subscription_source}) rg={scope.resource_group or '(none)'} "
+            f"azd-env-sub={azd_sub or '(unset)'}")
+    if azd_sub and scope.subscription_id and scope.subscription_id.lower() != azd_sub.lower():
+        return line, (
+            f"probe subscription {scope.subscription_id} (from {scope.subscription_source}) "
+            f"differs from the azd environment's AZURE_SUBSCRIPTION_ID {azd_sub}. Re-run with "
+            "--target-sub matching the deployment, fix the stale source, or pass "
+            "--allow-subscription-mismatch if assessing another environment on purpose.")
+    return line, None
 
 
 def _assessment_target_scope_for_ctx(ctx: RepoContext) -> AssessmentTargetScope:
@@ -5041,20 +5601,59 @@ def _spec_section_8(spec: str) -> str:
     return rest[:nxt.start()] if nxt else rest
 
 
+# Gates from the template's § 8 taxonomy that put a human decision in the path.
+# `audit-view` is read-only inspection: it declares no HITL gate.
+_HITL_GATES = {"approve", "edit-and-approve", "reject", "escalate", "signoff", "request-info"}
+_ACTION_GATE_LINE = re.compile(r"^\s*[-*]?\s*\**action[ _-]gate\b[^:\n]*:\**\s*(.*)$", re.I | re.M)
+_LEGACY_HITL_PROSE = re.compile(
+    r"approv|sign[ -]?off|escalat|reject|human[_ -]in[_ -]the[_ -]loop|\bhitl\b", re.I)
+
+
+def _spec_section_8_present(spec: str) -> bool:
+    return bool(re.search(r"##\s*8\.?\s+(HITL|Human|Gates)", spec, re.I))
+
+
+def _spec_declares_hitl(spec: str) -> bool:
+    """True when SPEC § 8 declares a real human approval gate.
+
+    The template titles § 8 *Human Interaction Points* even for a read-only
+    pilot, so the heading alone is not a HITL declaration. Filled `Action gate`
+    lines decide; a line that still lists every alternative is a placeholder.
+    Older SPECs without `Action gate` lines fall back to their prose.
+    """
+    if not _spec_section_8_present(spec):
+        return False
+    sec8 = _spec_section_8(spec)
+    gate_values: list[str] = []
+    for line in _ACTION_GATE_LINE.findall(sec8):
+        ticks = re.findall(r"`([^`]+)`", line)
+        if len(ticks) >= 2 and "|" in line:
+            continue  # unfilled template alternatives
+        values = ticks or re.split(r"[,/;]|\s+", line)
+        gate_values.extend(v.strip().strip("*").lower() for v in values if v.strip())
+    if gate_values:
+        return any(v in _HITL_GATES for v in gate_values)
+    return bool(_LEGACY_HITL_PROSE.search(sec8))
+
+
 def _check_hitl_static(ctx: RepoContext) -> list[Finding]:
     out: list[Finding] = []
     spec = ctx.spec_text
     src = ctx.src_text
     bicep = ctx.bicep_text
-    sec8_present = bool(re.search(r"##\s*8\.?\s+(HITL|Human|Gates)", spec, re.I))
+    sec8_present = _spec_section_8_present(spec)
+    hitl_declared = _spec_declares_hitl(spec)
     out.append(_mk_finding("HITL-001",
         status="pass" if sec8_present else "should-fix",
         detail="SPEC sec 8 (HITL) present" if sec8_present else "SPEC sec 8 (HITL) missing — fine if no gates intended"))
     has_hitl_code = bool(re.search(r"hitl|human[_ -]in[_ -]the[_ -]loop|approval[_ -]gate", src, re.I))
-    if sec8_present:
+    if hitl_declared:
         out.append(_mk_finding("HITL-002",
             status="pass" if has_hitl_code else "must-fix",
             detail="HITL implementation found" if has_hitl_code else "SPEC declares HITL but no implementation in src/"))
+    elif sec8_present:
+        out.append(_mk_finding("HITL-002", status="not-applicable",
+            detail="SPEC sec 8 declares no approval gate (read-only interaction such as `audit-view`)"))
     else:
         out.append(_mk_finding("HITL-002", status="not-applicable",
             detail="No HITL declared in SPEC"))
@@ -5070,8 +5669,8 @@ def _check_hitl_static(ctx: RepoContext) -> list[Finding]:
     out.append(_mk_finding("HITL-005",
         status="pass" if has_sla else "should-fix",
         detail="HITL decision SLA documented" if has_sla else "No HITL decision SLA documented"))
-    out.append(_check_hitl_idempotency(ctx, sec8_present))
-    out.append(_check_hitl_resume_path(spec, sec8_present))
+    out.append(_check_hitl_idempotency(ctx, hitl_declared))
+    out.append(_check_hitl_resume_path(spec, hitl_declared))
     return out
 
 
@@ -5141,6 +5740,11 @@ def _check_hitl_resume_path(spec: str, sec8_present: bool) -> Finding:
 def _check_hitl_live(ctx: RepoContext, tiers: dict[int, bool], sub: str | None, rg: str | None) -> tuple[list[Finding], list[EvidenceEntry]]:
     findings: list[Finding] = []
     evidence: list[EvidenceEntry] = []
+    if not _spec_declares_hitl(ctx.spec_text):
+        reason = "SPEC declares no HITL approval gate — no gate decisions to audit"
+        for fid in ("HITL-101", "HITL-102", "HITL-103"):
+            findings.append(_mk_finding(fid, status="not-applicable", detail=reason))
+        return findings, evidence
     if tiers.get(1) and sub and rg:
         st = _az_json("storage", "account", "list", "--resource-group", rg, "--subscription", sub)
         evidence.append(EvidenceEntry(ref="E-HITL-101", pillar="hitl-audit",
@@ -5869,13 +6473,62 @@ def _check_cost_103(data: dict) -> Finding:
                 "reserved capacity decision needs the full sizing model, not a variance ratio."))
 
 
+# Pricing plan words and the Foundry deployment types that imply one.
+# Standard/GlobalStandard/DataZoneStandard are pay-as-you-go; the *Provisioned*
+# types are PTU: https://learn.microsoft.com/azure/foundry/foundry-models/concepts/deployment-types
+_PRICING_PLAN_RE = re.compile(
+    r"\b(?P<plan>payg|pay[- ]as[- ]you[- ]go|ptu|provisioned[- ]throughput(?:[- ]units?)?|"
+    r"mixed|(?:global|datazone|data[- ]zone)?\s?standard|(?:global|datazone)?provisioned(?:managed)?)\b",
+    re.I)
+_SPEC_SECTION_RE = r"^##+\s*{num}\.?\s[^\n]*\n(.*?)(?=^##\s+\d|\Z)"
+
+
+def _spec_section(spec: str, num: str) -> str:
+    m = re.search(_SPEC_SECTION_RE.format(num=re.escape(num)), spec, re.M | re.S)
+    return m.group(1) if m else ""
+
+
+def _spec_pricing_plan(spec: str) -> str:
+    """Where the SPEC declares its PAYG / PTU plan, or "" when it does not.
+
+    The design template has no § 10 cost section (§ 10 is Trigger & Run Model):
+    the plan is the deployment type on the § 7b `Capacity (TPM)` line, and the
+    cost model is § 14 Value Model. A legacy `## 10 Cost/Pricing` section and
+    an explicit `pricing_plan:` field are still honoured. Template lines that
+    are unfilled (`e.g. …`, or alternatives joined by `|`) do not count.
+    """
+    candidates: list[tuple[str, str]] = []
+    legacy = re.search(r"^##+\s*§?\s*10\.?\s*[—-]?\s*(?:Cost|Pricing)[^\n]*\n(.*?)(?=^##\s|\Z)",
+                       spec, re.I | re.M | re.S)
+    if legacy:
+        candidates.append(("§ 10 Cost", legacy.group(1)))
+    for line in re.findall(r"^[^\n]*\b(?:pricing[ _-]plan|selected plan)\b[^\n]*$", spec, re.I | re.M):
+        candidates.append(("pricing plan", line))
+    for line in re.findall(r"^[^\n]*\bCapacity\b[^\n]*$", _spec_section(spec, "7b"), re.I | re.M):
+        candidates.append(("§ 7b Capacity", line))
+    for label, text in candidates:
+        for line in text.splitlines():
+            value = line.split(":", 1)[1] if ":" in line else line
+            value = value.strip().strip("*").strip()
+            if not value or re.match(r"\[?\s*e\.g\.", value, re.I):
+                continue
+            if re.search(r"`\s*\|\s*`|<[^>]+\|[^>]+>", value):
+                continue
+            m = _PRICING_PLAN_RE.search(value)
+            if m:
+                return f"{label} ({m.group('plan').strip()})"
+    return ""
+
+
 def _check_cost_static(ctx: RepoContext) -> list[Finding]:
     out: list[Finding] = []
     spec = ctx.spec_text
-    sec10 = bool(re.search(r"##\s*10\.?\s+(Cost|Pricing)", spec, re.I))
+    plan = _spec_pricing_plan(spec)
     out.append(_mk_finding("COST-001",
-        status="pass" if sec10 else "must-fix",
-        detail="SPEC sec 10 (Cost) present" if sec10 else "SPEC sec 10 (Cost) missing — pricing plan undocumented"))
+        status="pass" if plan else "must-fix",
+        detail=(f"Pricing plan declared in SPEC: {plan}" if plan else
+                "No pricing plan (PAYG / PTU / mixed, or the deployment SKU in § 7b Capacity) "
+                "declared in SPEC — pricing plan undocumented")))
     has_budget = bool(re.search(r"budget|cost[_ -]?alert|threshold[_ -]?\$|EUR\s+\d", spec + ctx.bicep_text, re.I))
     out.append(_mk_finding("COST-002",
         status="pass" if has_budget else "must-fix",
@@ -6568,9 +7221,14 @@ def _check_sre_static(ctx: RepoContext) -> list[Finding]:
     spec = ctx.spec_text
     docs = ctx.docs_text
     owner = ctx.spec_12.get("incident_owner")
-    out.append(_mk_finding("SRE-001",
-        status="pass" if owner else "must-fix",
-        detail=f"Incident owner: {owner}" if owner else "SPEC sec 12 missing incident_owner"))
+    if owner and _placeholder_owner(owner):
+        out.append(_mk_finding("SRE-001", status="must-fix",
+            detail=(f"SPEC sec 12 incident_owner is a placeholder ({owner!r}) — name a "
+                    "mailbox or on-call rotation before production")))
+    else:
+        out.append(_mk_finding("SRE-001",
+            status="pass" if owner else "must-fix",
+            detail=f"Incident owner: {owner}" if owner else "SPEC sec 12 missing incident_owner"))
     runbook = bool(_glob_repo(ctx.root, "docs/**/runbook*.md", "docs/**/RUNBOOK*.md", "docs/**/operations*.md"))
     out.append(_mk_finding("SRE-002",
         status="pass" if runbook else "must-fix",
@@ -8038,6 +8696,9 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--pillar", default="", help="comma-separated subset (default: all 13)")
     p.add_argument("--static", action="store_true", help="skip live Azure probes")
+    p.add_argument("--allow-subscription-mismatch", action="store_true",
+                   help="run live probes even when the probe subscription differs from the "
+                        "azd environment's AZURE_SUBSCRIPTION_ID (recorded as a warning)")
     p.add_argument("--quick", action="store_true", help="only the first live check per pillar")
     p.add_argument("--target", choices=["citadel-spoke", "agt", "standard-ai-gateway", "hybrid"],
                    default=None, help="override posture resolution")
@@ -8258,6 +8919,15 @@ def main(argv: list[str] | None = None) -> int:
         warnings.append("`az` CLI not found on PATH — live probes degraded to not-verified")
     sub = ctx.assessment_target_scope.subscription_id
     rg = ctx.assessment_target_scope.resource_group
+    if not args.static:
+        ctx_line, sub_error = _probe_subscription_context(ctx.assessment_target_scope, ctx.azd_env)
+        if not args.quiet:
+            print(ctx_line)
+        if sub_error and not args.allow_subscription_mismatch:
+            _eprint(f"error: {sub_error}")
+            return 2
+        if sub_error:
+            warnings.append(f"SUB-MISMATCH (allowed): {sub_error}")
     apim_evidence = None
     if not args.static:
         apim_evidence = _detect_apim_evidence(sub, rg, az_ok)

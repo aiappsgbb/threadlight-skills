@@ -10,7 +10,7 @@
 
 | ID | Check | Default status |
 |---|---|---|
-| `COST-001` | SPEC § 12 declares pricing plan (`payg`, `ptu`, or `mixed`) | `must-fix` if absent |
+| `COST-001` | SPEC declares the pricing plan: the deployment type on the § 7b `Capacity (TPM)` line (`GlobalStandard`/`DataZoneStandard`/`Standard` = PAYG, `*Provisioned*` = PTU), a `pricing_plan:` field, or a legacy `## 10 Cost/Pricing` section. Unfilled template lines (`e.g. …`, alternatives) do not count | `must-fix` if absent |
 | `COST-002` | If `ptu`: capacity declared per region (PTU count); fallback to PAYG in case of overflow declared | `should-fix` if absent |
 | `COST-003` | Bicep declares a Budget resource (`Microsoft.Consumption/budgets`) OR `docs/budget.md` documents one set out-of-band | `should-fix` if absent |
 | `COST-004` | Anomaly alert declared (Azure Cost Management anomaly alert OR daily-spike alert rule) | `should-fix` if absent |

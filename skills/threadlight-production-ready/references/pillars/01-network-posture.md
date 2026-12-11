@@ -45,7 +45,7 @@ Only runs when `resolved.posture = citadel-spoke` or `hybrid`.
 | ID | Check | Default status |
 |---|---|---|
 | `NET-501` | APIM Foundry connection exists in hub | `must-fix` if missing |
-| `NET-502` | Access Contract is published (APIM product+subscription matches spoke) | `must-fix` if missing |
+| `NET-502` | Access Contract is published (APIM product+subscription matches spoke) | `not-verified`: production-ready does not run it; dispatch `threadlight-citadel-spoke` via `remediation-recipes/NET-502.md` |
 | `NET-503` | Spoke calls go through APIM (verified by checking spoke ACA outbound config + APIM logs sampling) | `should-fix` if uncertain → `not-verified` if APIM Reader missing |
 
 ## Sub-section: Data residency

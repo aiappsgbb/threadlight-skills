@@ -15,7 +15,7 @@ read-only / suggestion-only agents it is `not-applicable`.
 | ID | Check | Default status |
 |---|---|---|
 | `HITL-001` | SPEC § 8 lists action gates and identifies channel (Teams, Slack, custom) | `should-fix` if § 8 absent |
-| `HITL-002` | HITL gate implementation referenced in `src/` | `must-fix` if § 8 declares gates |
+| `HITL-002` | HITL gate implementation referenced in `src/` | `must-fix` if § 8 declares gates; `not-applicable` when every § 8 `Action gate` is `audit-view` (read-only) |
 | `HITL-003` | Audit-trail storage declared in infra (Storage / SQL / Cosmos) | `must-fix` if absent |
 | `HITL-004` | Escalation channel referenced (Teams, webhook, email) | `should-fix` if absent |
 | `HITL-005` | HITL decision SLA documented | `should-fix` if absent |
@@ -89,7 +89,7 @@ fresh invocation rehydrates.
 
 | ID | Check | Default status |
 |---|---|---|
-| `HITL-101` | Audit-trail storage resource exists (Cosmos container / table / KV / dedicated AppIn workspace named per declaration) | `must-fix` if missing |
+| `HITL-101` | Audit-trail storage resource exists (Cosmos container / table / KV / dedicated AppIn workspace named per declaration) | `must-fix` if missing; `not-applicable` (with HITL-102/103) when SPEC § 8 declares no approval gate |
 | `HITL-102` | If channel = Teams: Bot Service / Teams app registration present in RG | `must-fix` if Teams declared |
 | `HITL-103` | KQL `customEvents | where name == "HITL.approval"` (or similar declared name) returns > 0 if pilot has been exercised | `should-fix` if zero with hint |
 

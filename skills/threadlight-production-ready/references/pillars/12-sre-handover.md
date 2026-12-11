@@ -25,7 +25,7 @@ The pillar requires the artefacts that make the handover real.
 
 | ID | Check | Default status |
 |---|---|---|
-| `SRE-001` | SPEC § 12 names `incident_owner` / on-call (email / team / group) | `must-fix` if absent |
+| `SRE-001` | SPEC § 12 names `incident_owner` / on-call (email / team / group) | `must-fix` if absent or a placeholder (`TBD`, `TBC`, `n/a`, `open question`, …) |
 | `SRE-002` | Runbook present in `docs/` (e.g., `docs/runbook.md`) | `must-fix` if absent |
 | `SRE-003` | Azure SRE Agent integration considered in SPEC § 12 (adopted / explicitly deferred — not silently skipped) | `should-fix` if unmentioned |
 | `SRE-004` | Severity matrix documented (`docs/severity.md` or in § 12: Sev1..Sev3 with response-time targets) | `should-fix` if absent |
