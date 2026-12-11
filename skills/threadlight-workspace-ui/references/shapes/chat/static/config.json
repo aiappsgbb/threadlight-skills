@@ -1,0 +1,6 @@
+{
+  "title": "Agent chat",
+  "badge": "Pilot",
+  "description": "Answers come from the Foundry hosted agent through this workspace's managed identity.",
+  "starters": []
+}

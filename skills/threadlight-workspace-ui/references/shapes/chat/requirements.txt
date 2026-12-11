@@ -1,0 +1,10 @@
+# Top-level pins of the chat workspace (exact). The image installs the hashed
+# requirements.lock compiled from this file.
+# aiohttp: azure.identity.aio needs it at run time; without it the container
+# crash-loops with "aiohttp package is not installed" (pilot, 2026-12-10).
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+httpx==0.28.1
+pydantic==2.11.4
+azure-identity==1.23.0
+aiohttp==3.11.18

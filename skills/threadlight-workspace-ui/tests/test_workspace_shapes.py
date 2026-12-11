@@ -32,6 +32,8 @@ CATALOG_SHAPES = {"case-list", "inbox", "dashboard", "console", "kanban", "map",
 PANEL_FILES = ("decision-pane.html", "action-toolbar.html", "audit-viewer.html")
 RUNNABLE = "runnable reference"
 NOT_SHIPPED = "not shipped"
+# Shapes served by their own backend proxy: conversational, no case queue or HITL panels.
+PROXY_SHAPES = {"chat"}
 
 
 def _skill() -> str:
@@ -69,6 +71,10 @@ def runnable_shapes() -> list[str]:
     return sorted(s for s, row in index.items() if row["availability"].startswith(RUNNABLE))
 
 
+def case_shapes() -> list[str]:
+    return [s for s in runnable_shapes() if s not in PROXY_SHAPES]
+
+
 class _Assets(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
@@ -84,12 +90,22 @@ class _Assets(HTMLParser):
             self.refs.append(attrs["src"])
 
 
+def _entrypoint(shape_dir: Path) -> Path:
+    try:
+        entry = shape_index().get(shape_dir.name, {}).get("entrypoint") or "index.html"
+    except AssertionError:
+        entry = "index.html"
+    return shape_dir / entry
+
+
 def _local_refs(shape_dir: Path) -> list[str]:
+    """Assets the entrypoint and scripts reference, relative to the shape folder (served at /)."""
     parser = _Assets()
-    parser.feed((shape_dir / "index.html").read_text(encoding="utf-8"))
+    parser.feed(_entrypoint(shape_dir).read_text(encoding="utf-8"))
     refs = [r for r in parser.refs if not r.startswith("data:")]
     for js in sorted(shape_dir.rglob("*.js")):
-        refs += re.findall(r"""['"]\./((?:data|components|assets)/[\w./-]+)['"]""", js.read_text(encoding="utf-8"))
+        refs += re.findall(r"""['"](?:\./)?((?:data|components|assets|static)/[\w./-]+)['"]""",
+                           js.read_text(encoding="utf-8"))
     return refs
 
 
@@ -164,7 +180,7 @@ def test_runnable_shape_assets_exist_and_are_offline(shape):
             assert not re.search(r"""(src|href)=["']https?://""", path.read_text(encoding="utf-8")), path
 
 
-@pytest.mark.parametrize("shape", runnable_shapes())
+@pytest.mark.parametrize("shape", case_shapes())
 def test_runnable_shape_carries_identical_hitl_panels(shape):
     for name in PANEL_FILES:
         copy = SHAPES / shape / "components" / name
@@ -222,7 +238,7 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-@pytest.mark.parametrize("shape", runnable_shapes())
+@pytest.mark.parametrize("shape", case_shapes())
 def test_smoke_generated_workspace_serves_entrypoint_data_and_assets(shape, tmp_path):
     workspace = tmp_path / "src" / "workspace"
     shutil.copytree(SHAPES / shape, workspace)
@@ -262,3 +278,85 @@ def test_runnable_shape_javascript_parses(shape, tmp_path):
     for script in scripts:
         result = subprocess.run(["node", "--check", str(script)], capture_output=True, text=True)
         assert result.returncode == 0, f"{script}: {result.stderr}"
+
+
+# --- chat shape (gap review A5, 2026-12): FastAPI proxy + static UI, shipped ready to use ---------
+
+CHAT = SHAPES / "chat"
+
+
+def _chat_app(monkeypatch, tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("azure.identity")
+    import importlib.util
+    import sys
+    workspace = tmp_path / "src" / "workspace"
+    shutil.copytree(CHAT, workspace)
+    monkeypatch.setenv("FOUNDRY_PROJECT_ENDPOINT", "https://acct.services.ai.azure.com/api/projects/p")
+    monkeypatch.setenv("AGENT_NAME", "agent-x")
+    spec = importlib.util.spec_from_file_location("chat_workspace_app", workspace / "app.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_chat_proxy_forwards_to_the_hosted_agent_invocations_endpoint(monkeypatch, tmp_path):
+    app = _chat_app(monkeypatch, tmp_path)
+    import httpx
+    from fastapi.testclient import TestClient
+    calls = []
+
+    async def fake_invoke(message, session_id):
+        calls.append({"url": app.invocations_url(), "message": message, "session_id": session_id})
+        return httpx.Response(200, text="\n\nAnswer citing RP-2.1.")
+
+    monkeypatch.setattr(app, "invoke_agent", fake_invoke)
+    client = TestClient(app.app)
+    assert client.get("/health").json()["configured"] is True
+    page = client.get("/")
+    assert page.status_code == 200 and "<!doctype html>" in page.text.lower()
+    assert page.headers["cache-control"] == "no-cache"
+    for ref in _local_refs(CHAT):
+        assert client.get("/" + ref).status_code == 200, ref
+    first = client.post("/api/chat", json={"message": "What is the return window?"}).json()
+    assert first["answer"] == "Answer citing RP-2.1." and first["session_id"]
+    client.post("/api/chat", json={"message": "And final sale?", "session_id": first["session_id"]})
+    assert calls[0]["url"] == ("https://acct.services.ai.azure.com/api/projects/p/agents/agent-x"
+                               "/endpoint/protocols/invocations")
+    assert calls[1]["session_id"] == first["session_id"]
+
+
+def test_chat_proxy_reports_agent_errors_as_errors(monkeypatch, tmp_path):
+    app = _chat_app(monkeypatch, tmp_path)
+    import httpx
+    from fastapi.testclient import TestClient
+
+    async def failing(message, session_id):
+        return httpx.Response(500, text="boom")
+
+    monkeypatch.setattr(app, "invoke_agent", failing)
+    response = TestClient(app.app).post("/api/chat", json={"message": "hi"})
+    assert response.status_code == 502 and "500" in response.json()["detail"]
+    assert TestClient(app.app).post("/api/chat", json={"message": "hi", "session_id": "../x"}).status_code == 422
+
+
+def test_chat_agent_call_is_non_streaming_invocations_with_an_entra_token():
+    source = (CHAT / "app.py").read_text(encoding="utf-8")
+    assert '"stream": False' in source and '"api-version": "v1"' in source
+    assert "https://ai.azure.com/.default" in source and "agent_session_id" in source
+    assert "responses.create" not in source
+
+
+def test_chat_dependencies_include_aiohttp_and_are_hash_locked():
+    # 2026-12-10 pilot: a hand-written workspace omitted aiohttp; azure.identity.aio
+    # raised "aiohttp package is not installed" and the container crash-looped.
+    pins = dict(line.split("==", 1) for line in (CHAT / "requirements.txt").read_text().splitlines()
+                if "==" in line and not line.startswith("#"))
+    assert {"fastapi", "uvicorn[standard]", "httpx", "azure-identity", "aiohttp"} <= set(pins)
+    lock = (CHAT / "requirements.lock").read_text()
+    for name, version in pins.items():
+        assert f"{name.split('[')[0]}=={version} \\" in lock, name
+    assert "--hash=md5" not in lock and "--hash=sha256:" in lock
+    docker = (CHAT / "Dockerfile").read_text()
+    assert "--require-hashes -r /app/requirements.lock" in docker and "USER 10001" in docker
