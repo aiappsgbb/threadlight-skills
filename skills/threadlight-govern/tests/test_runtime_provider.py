@@ -258,6 +258,12 @@ def tool_responses(name="act", args=None):
     ]
 
 
+def tool_errors(result):
+    """In-memory function-result error codes; the pinned SDK redacts them when serializing."""
+    return " ".join(str(c.exception) for m in result.messages for c in m.contents
+                    if c.type == "function_result" and c.exception is not None)
+
+
 @pytest.mark.parametrize("fault", ["valid", "missing", "other-run", "expired", "oversized", "mutated",
                                   "clock-rollback-at-ack"])
 def test_trusted_backend_context_uses_native_run_and_exact_effect(tmp_path, fault):
@@ -946,10 +952,10 @@ def test_selected_tool_exception_is_sanitized_before_native_serialization(
     wire = str(client.requests) + result.to_json()
     assert effects == [True]
     if scope == "unbound":
-        assert "PRIVATE-TOOL-FAILURE" in wire
+        assert "PRIVATE-TOOL-FAILURE" in tool_errors(result)
     else:
-        assert "PRIVATE-TOOL-FAILURE" not in wire + caplog.text
-        assert "threadlight:tool_unavailable" in wire
+        assert "PRIVATE-TOOL-FAILURE" not in wire + caplog.text + tool_errors(result)
+        assert tool_errors(result) == "threadlight:tool_unavailable"
         assert p.health()["bindings"][f"{'lifecycle' if scope == 'lifecycle' else 'act'}:post_tool_call"]["healthy"]
         assert "PRIVATE" not in "".join(f.read_text() for f in spool.directory.glob("*.json"))
 
@@ -1967,8 +1973,8 @@ def test_native_invocation_budget_survives_runs(tmp_path, limit, source):
     assert all(tool is executions[0] for tool in executions)
     assert executions[0].invocation_count == limit
     assert original.invocation_count == 0
-    assert all("threadlight:tool_unavailable" not in r.to_json() for r in results[:-1])
-    assert "threadlight:tool_unavailable" in results[-1].to_json()
+    assert all(tool_errors(r) == "" for r in results[:-1])
+    assert tool_errors(results[-1]) == "threadlight:tool_unavailable"
     if source == "options":
         assert options["tools"] == [original]
     # The caller's shared original remains usable by a separate unbound agent.
@@ -2010,7 +2016,7 @@ def test_native_parallel_invocation_budget_is_not_replenished(tmp_path):
     first, second = asyncio.run(exercise(agent, client))
     assert len(effects) == 2 and original.invocation_count == 0
     for result in (first, second):
-        assert "threadlight:tool_unavailable" in result.to_json()
+        assert "threadlight:tool_unavailable" in tool_errors(result)
     asyncio.run(client.client.close())
     asyncio.run(unbound.client.close())
 
@@ -2050,10 +2056,8 @@ def test_native_exception_budget_matches_actual_call_failures(tmp_path, limit, k
     unbound = native_model_client([])
     asyncio.run(runs(Agent(client=unbound, tools=[native]), unbound))
     expected = (len(attempts), native.invocation_count, native.invocation_exception_count)
-    assert expected == (
-        (limit + int(success_between and limit > 1),) * 2 + (limit,)
-        if kind.startswith("sync") else (4, 4, 0)
-    )
+    # The pinned SDK counts failures of awaited results too, so every kind exhausts it.
+    assert expected == (limit + int(success_between and limit > 1),) * 2 + (limit,)
     attempts.clear()
     executions.clear()
     original = tool()
@@ -2376,7 +2380,7 @@ def test_native_nested_providers_keep_independent_lifetime_budgets(tmp_path):
     results = asyncio.run(run())
     assert len(effects) == 2 and all(t.invocation_count == 1 for t in effects)
     assert original.invocation_count == 0
-    assert all("threadlight:tool_unavailable" in r.to_json() for r in results)
+    assert all(tool_errors(r) == "threadlight:tool_unavailable" for r in results)
     asyncio.run(child_client.client.close())
     asyncio.run(parent_client.client.close())
 
@@ -2451,7 +2455,7 @@ def test_native_transformed_target_preserves_original_constraints(
     assert tool.input_model is Arguments and tool.parameters() == original_schema
     if not expected:
         reason = "threadlight:arguments_changed" if case == "mutation" else "threadlight:invalid_transform"
-        assert reason in result.to_json()
+        assert tool_errors(result) == reason
         records = [json.loads(f.read_text()) for f in spool.directory.glob("*.json")]
         assert any(r["decision"] == "deny" and r.get("reason_code") == reason for r in records)
     asyncio.run(client.client.close())
@@ -2512,7 +2516,7 @@ def test_native_prehook_validation_errors_are_private(tmp_path, case, detailed):
     # The shared object still exposes the original native validation behavior.
     original_client = native_model_client(tool_responses(args={"amount": 9}))
     original = Agent(client=original_client, tools=[tool])
-    assert "PRIVATE-VALIDATOR-DIAGNOSTIC" in asyncio.run(original.run("input")).to_json()
+    assert "PRIVATE-VALIDATOR-DIAGNOSTIC" in tool_errors(asyncio.run(original.run("input")))
     asyncio.run(client.client.close())
     asyncio.run(original_client.client.close())
 
@@ -2616,7 +2620,7 @@ def test_native_model_capability_is_rechecked_before_runtime_middleware(tmp_path
 
 @pytest.mark.parametrize("governed", [False, True])
 def test_native_prehook_validation_preserves_framework_termination(tmp_path, governed):
-    from agent_framework import Agent, FunctionTool, MiddlewareTermination
+    from agent_framework import Agent, FunctionMiddleware, FunctionTool, MiddlewareTermination
     from pydantic import BaseModel, field_validator
     effects = []
     class Arguments(BaseModel):
@@ -2633,7 +2637,13 @@ def test_native_prehook_validation_preserves_framework_termination(tmp_path, gov
         p, _, _ = provider(tmp_path, decisions={"pre_tool_call": {"decision": "allow"}})
         agent = runtime().create_governed_agent(p, client=client, tools=[tool])
     else:
-        agent = Agent(client=client, tools=[tool])
+        # Governed agents always carry function middleware; the pinned SDK prepares
+        # arguments before that pipeline and only its no-middleware path converts a
+        # validator's termination into an error result, so compare the same path.
+        class PassThrough(FunctionMiddleware):
+            async def process(self, context, call_next):
+                await call_next()
+        agent = Agent(client=client, tools=[tool], middleware=[PassThrough()])
     result = asyncio.run(agent.run("input"))
     assert len(client.requests) == 1 and effects == []
     results = [c for m in result.messages for c in m.contents if c.type == "function_result"]
@@ -2748,14 +2758,16 @@ def test_native_entire_argument_pipeline_is_private(tmp_path, case, detailed):
     assert len(serializations) == (0 if case in {"schema-only", "returned-object"} else 1)
     assert tool.parameters() == original_schema
     assert tool.input_model is (None if case == "schema-only" else Arguments)
-    # Unbound tools retain the original SDK validation/serialization semantics.
+    # Unbound tools retain the original SDK validation/serialization semantics: the
+    # pinned SDK trusts its input-model dump, so the value reaches the function or
+    # its in-memory error instead of being rejected at the private governed boundary.
+    effects.clear()
     unbound = native_model_client(tool_responses(args={"state": "ok"}))
-    try:
-        original_result = asyncio.run(Agent(client=unbound, tools=[tool]).run("input"))
-        if case not in {"valid-serializer", "schema-only"}:
-            assert "PRIVATE" in original_result.to_json()
-    except ValueError:
-        assert case == "non-object"
+    original_result = asyncio.run(Agent(client=unbound, tools=[tool]).run("input"))
+    if case == "non-object":
+        assert effects == [] and tool_errors(original_result)
+    elif case not in {"valid-serializer", "schema-only"}:
+        assert "PRIVATE" in tool_errors(original_result) + str(effects)
     asyncio.run(client.client.close())
     asyncio.run(unbound.client.close())
 

@@ -27,7 +27,7 @@ SCRATCH = ROOT / ".governance-validation"
 # Copilot SDK line under test. The two distributions share the ``copilot`` import
 # package, so each line gets its own wheelhouse and virtualenv. v1 runs the full
 # deployment gate; v2 (microsoft-copilot-sdk) runs every Copilot/GHCP case of it.
-COPILOT_SDK_LINES = {"v1": ("github-copilot-sdk", "1.0.1"), "v2": ("microsoft-copilot-sdk", "2.0.1")}
+COPILOT_SDK_LINES = {"v1": ("github-copilot-sdk", "1.0.1"), "v2": ("microsoft-copilot-sdk", "2.0.6")}
 COPILOT_LINE = os.environ.get("THREADLIGHT_COPILOT_SDK_LINE", "v1")
 if COPILOT_LINE not in COPILOT_SDK_LINES:
     raise SystemExit("THREADLIGHT_COPILOT_SDK_LINE must be v1 or v2")
@@ -125,6 +125,17 @@ def requirements(pins):
           for key in ("agt", "acs", "agent_hooks")),
         *(f"{name}=={version}" for name, version in pins["maf"].items()),
     ]
+
+
+def runtime_companions():
+    """Exact Agent Server pins of the generated MAF cohort.
+
+    The hosting beta declares Responses ``>=2.2.0b1``, which lets pip pick a
+    prerelease that drags a prerelease core in; pin the GA line explicitly.
+    """
+    reference = ROOT / "skills/threadlight-deploy/references/governance/pyproject-maf.toml"
+    deps = tomllib.loads(reference.read_text())["project"]["dependencies"]
+    return sorted(item for item in deps if item.startswith("azure-ai-agentserver-"))
 
 
 def run(args, **kwargs):
@@ -1044,7 +1055,7 @@ def main():
         wheelhouse = SCRATCH / "wheels"
         wheelhouse.mkdir(exist_ok=True)
         marker = wheelhouse / "requirements.json"
-        requested = requirements(pins) + ["pytest", "jsonschema[format]"]
+        requested = requirements(pins) + runtime_companions() + ["pytest", "jsonschema[format]"]
         if not marker.exists() or json.loads(marker.read_text()) != requested:
             run([
                 sys.executable, "-m", "pip", "download", "--quiet", "--only-binary=:all:",
@@ -1099,7 +1110,7 @@ def main():
     wheelhouse = SCRATCH / "wheels"
     wheelhouse.mkdir(exist_ok=True)
     marker = wheelhouse / "requirements.json"
-    requested = requirements(pins) + ["pytest", "jsonschema[format]"]
+    requested = requirements(pins) + runtime_companions() + ["pytest", "jsonschema[format]"]
     if not marker.exists() or json.loads(marker.read_text()) != requested:
         run([python, "-m", "pip", "download", "--quiet", "--only-binary=:all:",
              "--dest", wheelhouse, *requested])
@@ -1109,7 +1120,7 @@ def main():
         # Only after missing/mismatched dependencies; never install globally or build source.
         run([python, "-m", "pip", "install", "--quiet", "--only-binary=:all:",
              "--no-index", "--find-links", wheelhouse,
-             *requirements(pins), "pytest", "jsonschema[format]"])
+             *requirements(pins), *runtime_companions(), "pytest", "jsonschema[format]"])
     prepare_service_runtime(python)
     run([python, __file__, "--runtime"])
 

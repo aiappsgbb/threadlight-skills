@@ -70,7 +70,7 @@ Ownership is explicit, so the deploy step never discards design code:
   marker is design-owned. The generator keeps it byte-identical and writes
   `src/mcp/threadlight_mcp_entry.py`, which imports the design's SPEC § 6
   functions unchanged and serves them with the pinned `mcp` SDK
-  (`from mcp.server.fastmcp import FastMCP`, `mcp==1.29.1` in the lock). It also
+  (`from mcp.server.fastmcp import FastMCP`, `mcp==1.30.0` in the lock). It also
   answers `logging/setLevel`. The Dockerfile runs the entry point. The adoption
   is recorded in `specs/mcp-adoption.json` (owner, sha256, tools).
 - **Deploy contract for the design server** (otherwise **exit 6**, nothing

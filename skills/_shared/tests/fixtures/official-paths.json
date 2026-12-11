@@ -1,6 +1,6 @@
 {
-  "tag": "v1.2.113",
-  "commit": "3c89228484f4a9241d255ec7c703976d13277c2d",
+  "tag": "v1.2.147",
+  "commit": "dae32bf509b6aa2f96101d38614fffbc2fe14fed",
   "note": "Every microsoft/azure-skills path linked from a live surface, verified with git cat-file at the tag.",
   "paths": [
     ".github/plugins/azure-advisor/skills/azure-advisor/SKILL.md",
@@ -16,7 +16,7 @@
     ".github/plugins/azure-skills/skills/microsoft-foundry/SKILL.md",
     ".github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/create-voice.md",
     ".github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/references/tools/prompt-agent/tool-memory.md",
-    ".github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/references/voice-agent-smoke-test.md",
+    ".github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/references/voice-agent/prompt-and-hosted-voice-smoke-test.md",
     ".github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/deploy/deploy.md",
     ".github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/observe/references/continuous-eval.md",
     ".github/plugins/azure-skills/skills/microsoft-foundry/rbac/rbac.md",

@@ -13,6 +13,10 @@ A rejection is followed by an explicit note that nothing was recorded and that
 the model must still state its recommended decision. In live workshop runs the
 model sometimes ended the turn with no text after a rejected write; such an
 empty answer gets exactly one follow-up asking for the decision.
+
+Since MAF 1.22 a local approval response authorizes a call only on the
+``AgentSession`` that recorded the request, so a turn runs on one session and a
+resume sends just the decision on that same session.
 """
 from __future__ import annotations
 
@@ -49,6 +53,7 @@ class PendingApproval:
 
     messages: list[Any]
     requests: list[Any]
+    session: Any = None
 
     def describe(self) -> list[dict[str, Any]]:
         out = []
@@ -68,7 +73,8 @@ def _user(prompt: str | list[Any]) -> list[Any]:
     return list(prompt) if isinstance(prompt, list) else [Message("user", [prompt])]
 
 
-def pending_from_error(prompt: str | list[Any], updates: Iterable[Any], exc: BaseException) -> PendingApproval | None:
+def pending_from_error(prompt: str | list[Any], updates: Iterable[Any], exc: BaseException,
+                       session: Any = None) -> PendingApproval | None:
     """Rebuild the paused turn from streamed updates plus the update that raised."""
     response = getattr(exc, "response", None)
     if response is None:
@@ -78,7 +84,7 @@ def pending_from_error(prompt: str | list[Any], updates: Iterable[Any], exc: Bas
     requests = [r for r in full.user_input_requests if r.type == "function_approval_request"]
     if not requests:
         return None
-    return PendingApproval(messages=[*_user(prompt), *full.messages], requests=requests)
+    return PendingApproval(messages=[*_user(prompt), *full.messages], requests=requests, session=session)
 
 
 def _responses(pending: PendingApproval, decide) -> tuple[Message, list[dict[str, Any]]]:
@@ -94,26 +100,28 @@ def _responses(pending: PendingApproval, decide) -> tuple[Message, list[dict[str
 
 
 async def _drive(agent, messages: list[Any], decide, max_rounds: int,
-                 rejected_before: bool = False) -> TurnResult:
+                 rejected_before: bool = False, session: Any = None) -> TurnResult:
+    """Run on one session; after the first round only new messages are sent."""
     decisions: list[dict[str, Any]] = []
     nudged = False
+    session = session if session is not None else agent.create_session()
     for _ in range(max_rounds):
         try:
-            response = await agent.run(messages)
+            response = await agent.run(messages, session=session)
         except RuntimeError as exc:
-            pending = pending_from_error(messages, [], exc)
+            pending = pending_from_error(messages, [], exc, session=session)
             if pending is None:
                 return TurnResult(text="", decisions=decisions, error=f"{type(exc).__name__}: {exc}")
             if decide is None:
                 return TurnResult(text="", decisions=decisions, error=str(exc), pending=pending)
             answer, made = _responses(pending, decide)
             decisions.extend(made)
-            messages = [*pending.messages, answer]
+            messages = [answer]
             continue
         rejected = rejected_before or any(not d["approved"] for d in decisions)
         if rejected and not nudged and not (response.text or "").strip():
             nudged = True
-            messages = [*messages, *response.messages, Message("user", [DECISION_NUDGE])]
+            messages = [Message("user", [DECISION_NUDGE])]
             continue
         return TurnResult(text=response.text, decisions=decisions)
     return TurnResult(text="", decisions=decisions, error="approval_loop: too many approval rounds")
@@ -131,9 +139,14 @@ async def continue_turn(agent, pending: PendingApproval, *, approved: bool, max_
     """Resume a paused turn with the human's decision for the shown requests.
 
     This is the human path: the decision applies as given, skill scripts included.
+    The paused turn's ``AgentSession`` is required: MAF ignores an approval sent
+    on any other session, so without it nothing would run.
     """
+    if pending.session is None:
+        return TurnResult(text="", error="approval_session_missing: resume on the AgentSession that paused the turn")
     answer, decisions = _responses(pending, lambda _info: approved)
     # A later request in the same turn is returned as a new pending decision.
-    result = await _drive(agent, [*pending.messages, answer], None, max_rounds, rejected_before=not approved)
+    result = await _drive(agent, [answer], None, max_rounds, rejected_before=not approved,
+                          session=pending.session)
     return TurnResult(text=result.text, decisions=[*decisions, *result.decisions], error=result.error,
                       pending=result.pending)

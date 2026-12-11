@@ -217,7 +217,7 @@ Chat Completions directly with tools. That is not supported. See
 `voice_opt_in_source: user`, `voice_opt_in_evidence` and `preview_acknowledged: true`, Threadlight
 generates no voice runtime. Hand the agent to the official `microsoft-foundry` skill from
 `azure@azure-skills`:
-[`create-voice.md`](https://github.com/microsoft/azure-skills/blob/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/create-voice.md)
+[`create-voice.md`](https://github.com/microsoft/azure-skills/blob/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/create-voice.md)
 (Prompt Voice by default, Hosted Voice when the user needs custom code), then its `deploy` and
 `invoke` guides and the voice smoke test. Keep the Threadlight evidence path: record
 `specs/foundry-package-manifest.json` with `agent.kind: foundry-voice`, the three opt-in fields, the
@@ -869,11 +869,11 @@ The full forensic table lives in [`references/gotchas.md`](references/gotchas.md
 |-------|----------|
 | [**threadlight-design**](../threadlight-design/) | Spec out the business process first (produces specs/ + AGENTS.md + skills that this skill consumes) |
 | [**threadlight-deploy/references/hosted-agent/maf**](references/hosted-agent/maf/README.md) | Reference for RBAC, identity model, agent.yaml schema, dependencies, troubleshooting |
-| [**foundry-iq**](https://github.com/microsoft/azure-skills/tree/v1.2.113/.github/plugins/foundry-iq-skills/skills/foundry-iq) (official, `foundry-iq-skills@azure-skills`) | **Default for every process** — provisions the AI Search index + Knowledge Agent (consumed in Phase 6 via `foundry-iq-index.bicep`) |
-| [**azure-ai**](https://github.com/microsoft/azure-skills/tree/v1.2.113/.github/plugins/azure-skills/skills/azure-ai) | Vision / Document Intelligence / Speech models — consumed in Phase 6 when SPEC § 7b selects them |
+| [**foundry-iq**](https://github.com/microsoft/azure-skills/tree/v1.2.147/.github/plugins/foundry-iq-skills/skills/foundry-iq) (official, `foundry-iq-skills@azure-skills`) | **Default for every process** — provisions the AI Search index + Knowledge Agent (consumed in Phase 6 via `foundry-iq-index.bicep`) |
+| [**azure-ai**](https://github.com/microsoft/azure-skills/tree/v1.2.147/.github/plugins/azure-skills/skills/azure-ai) | Vision / Document Intelligence / Speech models — consumed in Phase 6 when SPEC § 7b selects them |
 | [**foundry-teams-bot**](https://github.com/aiappsgbb/awesome-gbb/tree/main/skills/foundry-teams-bot/) | Deep dive on Teams bot integration (bot.py, manifest, Bicep, sideloading) |
 | [**threadlight-mcp-aca**](../threadlight-mcp-aca/SKILL.md) | Deploy custom MCP servers as ACA or Azure Functions |
-| [**microsoft-foundry**](https://github.com/microsoft/azure-skills/tree/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry) | Evaluate agent quality + **continuous evaluation**: Plan A (default) Foundry built-in scheduled evals, Plan B (fallback) ACA Job (reads SPEC § 9 KPI table) |
+| [**microsoft-foundry**](https://github.com/microsoft/azure-skills/tree/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry) | Evaluate agent quality + **continuous evaluation**: Plan A (default) Foundry built-in scheduled evals, Plan B (fallback) ACA Job (reads SPEC § 9 KPI table) |
 | [**threadlight-safe-check**](../threadlight-safe-check/) | **Mandatory post-deploy completeness gate** — invoked from `predeploy` / `postdeploy` hooks; verifies every SPEC § 11c selector maps to deployed resources, all channels reach, all jobs are wired. Run this before declaring victory or kicking off `microsoft-foundry` |
 | [**threadlight-production-ready**](../threadlight-production-ready/) | **Advisory production-readiness gate** — runs *after* a green `--phase post-deploy`. Walks 13 cross-cutting pillars (network/AGT/IAM/secrets/observability/evals/RAI/HITL/supply-chain/cost/reliability/SRE/model-lifecycle), resolves Citadel-spoke vs AGT vs standard AI gateway from SPEC § 12, and produces a customer-facing hand-off report + JSON scorecard. Its scorecard never fails the deploy, but it forces `not_ready` while the mandatory full Foundry package is INCOMPLETE |
 | [**threadlight-deploy/references/observability**](https://github.com/aiappsgbb/threadlight-skills/blob/main/skills/threadlight-deploy/references/observability/README.md) | **Always layered into deploy from day one.** Owns the 3-layer telemetry pattern (Bicep substrate → Foundry account-level AppIn connection → `configure_azure_monitor()` in each ACA workload). Without this, `azd up` returns 0 but App Insights stays empty for the entire pilot lifetime — the silent gap observed in recent pilots. The post-deploy hook MUST call `connect_foundry_appinsights.py` and every ACA workload entry point MUST start with `init_telemetry(role=...)` |
@@ -884,7 +884,7 @@ The full forensic table lives in [`references/gotchas.md`](references/gotchas.md
 | [**threadlight-demo-data-factory**](../threadlight-demo-data-factory/) | Generates realistic demo data when SPEC § 5 marks any system as `mock` |
 | [**threadlight-deploy/references/hosted-agent/ghcp**](references/hosted-agent/ghcp/README.md) | Canonical runtime implementation companion — deep reference for the `default-agent` route (GHCP SDK + Invocations, container.py template, long-running agents >120s) |
 | [**threadlight-citadel-spoke**](../threadlight-citadel-spoke/SKILL.md) | **Phase 7 (opt-in)** — onboards as a spoke under an AI Governance Hub when SPEC § 11b sets `governance_hub.required: yes` |
-| [**microsoft-foundry**](https://github.com/microsoft/azure-skills/tree/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry) | AI Gateway (APIM) — use models from another Foundry resource or shared pool |
+| [**microsoft-foundry**](https://github.com/microsoft/azure-skills/tree/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry) | AI Gateway (APIM) — use models from another Foundry resource or shared pool |
 | [**threadlight-tenant-isolation**](../threadlight-tenant-isolation/SKILL.md) | Per-tenant `AZURE_CONFIG_DIR` / `AZD_CONFIG_DIR` so `azd up` always lands in the right tenant + subscription |
 | [**threadlight-deploy/references/azd-modules**](references/azd-modules/README.md) | `azd` hooks, ACA job deployment, **Composable Bicep Module Library** (the source of every module Phase 6 includes) |
 
@@ -896,5 +896,5 @@ to replace it. For first-party depth behind this deploy leg, reach for the offic
 reading, not a dependency* — Threadlight's guidance stays the source of truth for
 the pilot flow:
 
-- **[`microsoft-foundry`](https://github.com/microsoft/azure-skills/blob/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry/SKILL.md)** — first-party `azd`-based **model deployment + hosted-agent create/run**; the platform surface Phase 5's `azd ai agent` scaffold builds on.
-- **[`azure-quotas`](https://github.com/microsoft/azure-skills/blob/v1.2.113/.github/plugins/azure-skills/skills/azure-quotas/SKILL.md)** — subscription **quota and usage** checks by region before `azd provision` (Container Apps, Cosmos DB, compute); Foundry model TPM/PTU quota stays with `microsoft-foundry`.
+- **[`microsoft-foundry`](https://github.com/microsoft/azure-skills/blob/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry/SKILL.md)** — first-party `azd`-based **model deployment + hosted-agent create/run**; the platform surface Phase 5's `azd ai agent` scaffold builds on.
+- **[`azure-quotas`](https://github.com/microsoft/azure-skills/blob/v1.2.147/.github/plugins/azure-skills/skills/azure-quotas/SKILL.md)** — subscription **quota and usage** checks by region before `azd provision` (Container Apps, Cosmos DB, compute); Foundry model TPM/PTU quota stays with `microsoft-foundry`.

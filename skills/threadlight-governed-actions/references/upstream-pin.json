@@ -25,13 +25,13 @@
   },
   "maf": {
     "distribution": "agent-framework-core",
-    "version": "1.14.0",
+    "version": "1.22.0",
     "source_commit": "not-verified",
-    "artifact_sha256": "0d161490bb26bde185dd325fcdbb3b109d85e91076ef6ed5df118c4e5f715cba",
+    "artifact_sha256": "df3b74962a32e81139cb4f5ead9c64d42f850a9a92145e1b569eeeb2302d6c50",
     "integration_packages": {
-      "agent-framework-core": "1.14.0",
-      "agent-framework-foundry": "1.11.0",
-      "agent-framework-foundry-hosting": "1.0.0b260813"
+      "agent-framework-core": "1.22.0",
+      "agent-framework-foundry": "1.14.1",
+      "agent-framework-foundry-hosting": "1.0.0b261015"
     },
     "integration_status": "experimental"
   },

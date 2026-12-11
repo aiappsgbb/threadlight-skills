@@ -3,8 +3,8 @@
 Copy this **whole runtime package** into an application. It has no repository
 paths. Install the exact runtime distributions from
 `skills/_shared/governance-upstream-pin.json`; no execution dependency was changed
-for this adapter. AGT core remains 5.0.0, ACS 0.3.1b0, Agent Hooks SDK 0.1.0a5,
-MAF core 1.14.0 / Foundry 1.11.0 / hosting 1.0.0b260813, OPA 1.18.2.
+for this adapter. AGT core remains 5.0.0, ACS 0.3.1b1, Agent Hooks SDK 0.1.0a5,
+MAF core 1.22.0 / Foundry 1.14.1 / hosting 1.0.0b261015, OPA 1.18.2.
 
 ## Host wiring
 
@@ -240,6 +240,11 @@ transactionality and idempotence; never blindly retry uncertain completion.
   input fields. MAF returns a failed argument-parsing result, including with detailed
   errors enabled, not a successful replacement. The shared input-model class is
   untouched; parameter caches are copied before native provider projection.
+  The pinned auto-invocation loop prepares arguments before function middleware
+  but forwards arguments that failed preparation so middleware can repair them;
+  a host gate installed ahead of the hooks bundle ends that call for selected
+  tools with the same argument-validation result instead of letting hooks see or
+  authorize unvalidated arguments.
   This failure precedes native pre/post-tool emissions, so no synthetic hook
   record or successful authorization receipt is invented for it.
 - Native automatic tool dispatch normalizes original arguments **once**, before
@@ -328,9 +333,13 @@ arguments through final dispatch, including streams and nested agents.
 Selected startup/input authorizations also remain fresh through later awaits up
 to model/tool dispatch, including otherwise tool-unbound functions. Lifecycle
 approval deadlines are checked as well as signed policy expiry. Selected output
-is rechecked after the native output/shutdown awaits, at actual caller release;
-an outer stream wrapper performs this check **after** native buffered output
-gating, not through an inner transform hook that runs before the verdict.
+is rechecked after the native output/shutdown awaits, at actual caller release.
+The pinned SDK applies the native buffered output gate, shutdown emission and
+persistence release to the outermost run stream, so the host scope forces buffering
+and registers this check as a release hook **after** the native one: after the
+output verdict and shutdown, before any buffered update reaches the caller, not
+while candidate updates are still being pulled. Native finalization hooks run
+inside the same per-run execution scope.
 
 Task8 supplies the real Entra/service authentication, persistent approvals,
 cross-worker nonce consumption and human workflows; local tests use explicitly

@@ -845,7 +845,8 @@ def test_probe_native_unbound_validation_and_budget_unchanged(tmp_path, monkeypa
                     await asyncio.wait_for(client.post("/responses", json={
                         "input": "Read", "store": False, "stream": True}), 3)
             assert effects == [(4, 1, 0), (4, 2, 0)]
-            assert validations == [4] * 6
+            # The pinned SDK validates once per call and reuses the prepared arguments.
+            assert validations == [4] * 3
             assert not evaluations, "the optional unbound wrapper must never invoke ACS"
             # The pinned native provider adds this flag even without probes.
             assert tool.input_model is Input

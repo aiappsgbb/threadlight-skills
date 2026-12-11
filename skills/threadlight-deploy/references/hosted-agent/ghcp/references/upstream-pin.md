@@ -192,7 +192,7 @@ hosted-agent wrapper (BYOK + Invocations protocol), now on the GA unified
 The skill wraps two preview PyPI packages whose release cadences are not
 coordinated:
 
-- `microsoft-copilot-sdk` — `2.0.1` (default). Breaking changes vs 1.0.x:
+- `microsoft-copilot-sdk` — `2.0.6` (default). Breaking changes vs 1.0.x:
   mandatory client `mode`, nested session options, named provider connections
   under `inference` instead of `provider`, in-process runtime by default, runtime
   not bundled in the wheel (see README § Provider Configuration).

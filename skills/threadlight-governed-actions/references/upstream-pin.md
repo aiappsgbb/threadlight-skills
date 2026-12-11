@@ -27,7 +27,7 @@ reference metadata nor a declared version substitutes for that execution.
   `4b1afd90520310547cb0e9cdc70f644d80161e82`.** No other version of
   `agent-framework-core` — older or newer — is covered by this claim.
   **A newer released version of `agent-framework-core` does not inherit
-  this claim.** MAF 1.14.0 is qualified by the separate exact-pin native runner,
+  this claim.** MAF 1.22.0 is qualified by the separate exact-pin native runner,
   not by relabeling this MAF 1.13.0 report or assuming compatibility.
 - **Conformance is not certification.** The referenced report
   (`conformance/claims/maf/REPORT.md`, blob
@@ -82,7 +82,7 @@ application-path probes") rather than silently accepting it.
 ## Native local observation scope
 
 The authoritative native runtime versions and official Linux wheel hashes are
-`skills/_shared/governance-upstream-pin.json`: MAF core 1.14.0, ACS 0.3.1b0,
+`skills/_shared/governance-upstream-pin.json`: MAF core 1.22.0, ACS 0.3.1b1,
 Agent Hooks 0.1.0a5, and **agent-governance-toolkit-core** 5.0.0 (not the umbrella
 distribution). The native-local protocol observes imported installed packages,
 checks their execution bytes against those exact wheels, and verifies OPA bytes

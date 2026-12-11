@@ -1476,5 +1476,5 @@ the official **[Azure Skills](https://github.com/microsoft/azure-skills)** catal
 *Further reading, not a dependency* — Threadlight's guidance stays the source of
 truth for the pilot flow:
 
-- **[`azure-reliability`](https://github.com/microsoft/azure-skills/blob/v1.2.113/.github/plugins/azure-skills/skills/azure-reliability/SKILL.md)** — PaaS **reliability posture** (zone redundancy, ZRS storage, health probes, multi-region) that deepens this scorecard's reliability pillar.
-- **[`azure-advisor`](https://github.com/microsoft/azure-skills/blob/v1.2.113/.github/plugins/azure-advisor/skills/azure-advisor/SKILL.md)** (separate `azure-advisor@azure-skills` plugin) — live **Azure Advisor recommendations and service retirements** for the pilot's subscription or resource group; read-only input to a reviewer, not a scorecard finding by itself.
+- **[`azure-reliability`](https://github.com/microsoft/azure-skills/blob/v1.2.147/.github/plugins/azure-skills/skills/azure-reliability/SKILL.md)** — PaaS **reliability posture** (zone redundancy, ZRS storage, health probes, multi-region) that deepens this scorecard's reliability pillar.
+- **[`azure-advisor`](https://github.com/microsoft/azure-skills/blob/v1.2.147/.github/plugins/azure-advisor/skills/azure-advisor/SKILL.md)** (separate `azure-advisor@azure-skills` plugin) — live **Azure Advisor recommendations and service retirements** for the pilot's subscription or resource group; read-only input to a reviewer, not a scorecard finding by itself.

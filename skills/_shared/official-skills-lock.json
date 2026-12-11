@@ -2,14 +2,14 @@
   "schema": "threadlight-official-skills-lock/v1",
   "repository": "microsoft/azure-skills",
   "marketplace": "azure-skills",
-  "tag": "v1.2.113",
-  "commit": "3c89228484f4a9241d255ec7c703976d13277c2d",
+  "tag": "v1.2.147",
+  "commit": "dae32bf509b6aa2f96101d38614fffbc2fe14fed",
   "note": "Generated from skill-dependencies.json. tree = git tree object SHA at commit; files = sha256 of each referenced file; description = SKILL.md frontmatter description at commit; catalog_skill_names = every skill directory per plugin root at commit (collision checks). Verify online with scripts/verify_official_skills_lock.py; CI checks only offline consistency.",
   "plugins": {
     "azure-cost@azure-skills": {
       "root": ".github/plugins/azure-cost",
-      "tree": "38d212bceda72b36d972a489812e5e3f7000b835",
-      "version": "1.0.18",
+      "tree": "733504e5c2ec8804eef8165dbfd8b961b976097a",
+      "version": "1.0.30",
       "skills": {
         "cost-analysis": {
           "tree": "2f969bc500fa45abd8f634133601c3aa1cee3e19",
@@ -36,8 +36,8 @@
     },
     "azure@azure-skills": {
       "root": ".github/plugins/azure-skills",
-      "tree": "c1a8c2a4d8b1e2444a863cc882976113170a2d9c",
-      "version": "1.2.113",
+      "tree": "6039d8ab6d2aa65e6c3608d416ac9d71f3b4b307",
+      "version": "1.2.147",
       "skills": {
         "appinsights-instrumentation": {
           "tree": "2bb1307f9a0f22a26c6efbd8c795caf353be9d72",
@@ -47,11 +47,11 @@
           "description": "Guidance for instrumenting webapps with Azure Application Insights. Provides telemetry patterns, SDK setup, and configuration references. WHEN: how to instrument app, App Insights SDK, telemetry patterns, what is App Insights, Application Insights guidance, instrumentation examples, APM best practices."
         },
         "azure-ai": {
-          "tree": "568e792387021947c60e3d9b02d25d5de578b23f",
+          "tree": "991132c173847a5e54a6594f72dee147a3494e25",
           "files": {
-            "SKILL.md": "7160482888f42b277406099f73499ecfb9d7fa26c2e4ffccf445a4217f65ee3f"
+            "SKILL.md": "e9133a0cdc43100e2f43bd89e4f491d4bd29c9727787e83b2503c277d46766bf"
           },
-          "description": "Build and troubleshoot Azure AI Search, Speech, OpenAI, and Document Intelligence apps. WHEN: AI Search, query search, vector search, hybrid search, semantic search, speech-to-text, text-to-speech, transcribe, Speech SDK logs, session ID, result ID, OCR, convert text to speech."
+          "description": "Build and troubleshoot Azure AI Search, Speech, Document Intelligence, Content Understanding, Translator, Language, Vision, Face, Content Safety, and OpenAI apps. WHEN: vector/hybrid/semantic search, indexer, Speech SDK logs, session/result ID, transcription, TTS, OCR, CU/DI 401/RBAC, translation, glossary, CLU, LUIS, Image Analysis, API retirement."
         },
         "azure-aigateway": {
           "tree": "8529348e07a31f48a46f0345a34fcaae9b27e7d0",
@@ -75,23 +75,23 @@
           "description": "Execute Azure deployments for ALREADY-PREPARED applications that have existing .azure/deployment-plan.md and infrastructure files. DO NOT use this skill when the user asks to CREATE a new application \u2014 use azure-prepare instead. This skill runs azd up, azd deploy, terraform apply, and az deployment commands with built-in error recovery. Requires .azure/deployment-plan.md from azure-prepare and validated status from azure-validate. WHEN: \"run azd up\", \"run azd deploy\", \"execute deployment\", \"push to production\", \"push to cloud\", \"go live\", \"ship it\", \"bicep deploy\", \"terraform apply\", \"publish to Azure\", \"launch on Azure\". DO NOT USE WHEN: \"create and deploy\", \"build and deploy\", \"create a new app\", \"set up infrastructure\", \"create and deploy to Azure using Terraform\" \u2014 use azure-prepare for these."
         },
         "azure-diagnostics": {
-          "tree": "277fd35c8b3f7ab784dfe791aa7cba9b1292bf16",
+          "tree": "8125278b1d1e010f686c157307ee86502fd92474",
           "files": {
-            "SKILL.md": "98539bd472258ec80a1b2718a197df2f1f85b27d43a5c96a980424e5fac6894c"
+            "SKILL.md": "31d5fe597458076b12ed6194b8f581dd78acd88a5382c910d2b2d76a08764c29"
           },
           "description": "Debug Azure production issues using AppLens, Azure Monitor, resource health, and safe triage, including evidence-only diagnosis without live access. WHEN: debug production issues, troubleshoot app service, app service high CPU, app service deployment failure, troubleshoot container apps, container app 503 or target port mismatch, troubleshoot functions, function telemetry missing or stopped after a config/connection-string change, troubleshoot AKS, VM RDP, Linux SSH, VM black screen, can't connect to VM, reset VM password, NSG or firewall blocking, kubectl cannot connect, kube-system/CoreDNS failures, pod pending, crashloop, node not ready, upgrade failures, analyze logs, KQL, insights, image pull failures, cold start issues, health probe failures, resource health, root cause of errors, troubleshoot event hubs, troubleshoot service bus, messaging SDK error, AMQP connection failure, message lock lost, lock renewal during long-running processing, service bus dead letter."
         },
         "azure-prepare": {
-          "tree": "bcf0e7d13039173ee5019d381482c403f151f1d8",
+          "tree": "2d57b5294c5c7b1a01b2c7a3786dbf199d4ca3fd",
           "files": {
-            "SKILL.md": "aa0b255162d279479fb75430cfee472ee957c260e46ed8eaccc36b5f8674155b"
+            "SKILL.md": "1386b3669dec7685bba305c121d925c97e325e99f31b842a61a8b0888cd49893"
           },
-          "description": "Prepare azd-based Azure projects for deployment: generates azure.yaml, infrastructure (Bicep/Terraform), and Dockerfiles for the Azure Developer CLI (azd) workflow. USE ONLY when the user explicitly wants to use azd as the deployment tool, or the project already has an azure.yaml file. DO NOT USE FOR: non-azd deployments, Python App Service code-only deploys (use python-appservice-deploy), or cross-cloud migration (use azure-cloud-migrate). WHEN: prepare app for azd, create azure.yaml, set up azd infrastructure, modernize app for Azure with azd, deploy with azd, function app, timer trigger, service bus trigger, event-driven function, managed identity, generate Bicep, generate Terraform, create and deploy to Azure."
+          "description": "Prepare azd-based Azure projects for deployment: generates azure.yaml, infrastructure (Bicep/Terraform), and Dockerfiles for the Azure Developer CLI (azd) workflow. USE ONLY when the user explicitly wants to use azd as the deployment tool, or the project already has an azure.yaml file. DO NOT USE FOR: non-azd deployments, Linux App Service code-only deploys supported by azure-appservice-deploy, or cross-cloud migration (use azure-cloud-migrate). WHEN: prepare app for azd, create azure.yaml, set up azd infrastructure, modernize app for Azure with azd, deploy with azd, function app, timer trigger, service bus trigger, event-driven function, managed identity, generate Bicep, generate Terraform, create and deploy to Azure."
         },
         "azure-validate": {
-          "tree": "b81999079b1daa17dac67a394b5df8d801290228",
+          "tree": "1d5f9d7413a5e38ece4fa37da60e196ae0bce69d",
           "files": {
-            "SKILL.md": "53648cbaa1653cdc6860cfa55eaac8e0b8ea925a94d594971b935e9ad9d1b4a4"
+            "SKILL.md": "83964928d33e8d938e5150020f804b06ab6c4e2ed7bdbe3e4db9b4038bcd3023"
           },
           "description": "Pre-deployment validation for Azure readiness. Run deep checks on configuration, infrastructure (Bicep or Terraform), RBAC role assignments, managed identity permissions, and prerequisites before deploying. WHEN: validate my app, check deployment readiness, run preflight checks, verify configuration, check if ready to deploy, validate azure.yaml, validate Bicep, test before deploying, troubleshoot deployment errors, validate Azure Functions, validate function app, validate serverless deployment, verify RBAC roles, check role assignments, review managed identity permissions, what-if analysis, validate Container Apps deployment."
         },
@@ -103,32 +103,32 @@
           "description": "Guides Microsoft Entra ID app registration, OAuth 2.0 authentication, and MSAL integration. USE FOR: create app registration, register Azure AD app, configure OAuth, set up authentication, add API permissions, generate service principal, MSAL example, console app auth, Entra ID setup, Azure AD authentication. DO NOT USE FOR: Key Vault secrets (use azure-keyvault-expiration-audit), general Azure resource security guidance."
         },
         "microsoft-foundry": {
-          "tree": "15b425217b643229a34baf34eb1def65bb637308",
+          "tree": "671d89f05543bf91e2e875b91aed608987033c99",
           "files": {
-            "SKILL.md": "d4a5b0f43c4556427d92efb817eed8f6512886039c5f7c2dfcf1747adf7a7abf",
+            "SKILL.md": "981cc2b98d56e93715516208fc3a2ffe4ac3a3a61466c05f90d3bb9a3e8c28bc",
             "foundry-agent/agent-optimizer/agent-optimizer.md": "f7cb8e650820d49f0387f118f77081bfe6ce0d7fc70f78e84d1dd852e3024c70",
             "foundry-agent/azd-guidance/azd-guidance.md": "ec0ca086da1be842b7be511f836ba71e670cb5d77171bdf10240dd994760e4aa",
-            "foundry-agent/create/create-hosted.md": "035802e666df191cfea57fe4a306b6d7aa51612392a185c0fb2e165b807577ac",
+            "foundry-agent/create/create-hosted.md": "8a90c0265c59d9a6958bf35cc84dab56d18f82f755fc7e00352e24c62a5199fa",
             "foundry-agent/create/create-prompt.md": "5a36ffc95a2b9c0891b8b4bcb35489f26a4c0c26dff259207207bd64aace28bc",
-            "foundry-agent/create/create-voice.md": "3e2850fdea70b90645873ea29072420cc6b2cea70e9dedc16cc71ab6541b53cc",
-            "foundry-agent/create/references/hosted-voice-yaml.md": "1b57c34bd445a6eb30f23f9b7da7ea95f7cb4a7c4c08bc4fcc3a324d68e778ab",
+            "foundry-agent/create/create-voice.md": "be8d287230175dc492237583562076483a93c70fbf7fdc6a516beb7fe7d4c48a",
             "foundry-agent/create/references/skills/skill-attach.md": "169d21b35fc7fa0f9e2c38f4d97ead446f41672a193a3ea02da16cfc894bdeba",
             "foundry-agent/create/references/skills/skill-manage.md": "430c2f9fbb113bc6952a50eef496966ec55c5564951330da25f2aa0894b39457",
-            "foundry-agent/create/references/voice-agent-hosted-bridge.md": "3f738b8586dd841ba953c66bf5e4e4f43e80b105c1089d9983f0b4790da937c6",
-            "foundry-agent/create/references/voice-agent-prompt-yaml.md": "3bfa128f77ae0dea41ee282a719b4604531ea7506d3aaf634147107270c54f26",
-            "foundry-agent/create/references/voice-agent-settings.md": "4fe60814af298a08b6833cdc9e731c6780af232b48a511d226e35b359f8b0ce8",
-            "foundry-agent/create/references/voice-agent-smoke-test.md": "982c3e73e47d364de9cd88d5d3ef42e6d8d65772551abf3c24caad54d18c249c",
-            "foundry-agent/deploy/deploy.md": "c44eecde5f0e161592a51e2f38e5b13e45897e5dee16c47212bbe5414971cb71",
-            "foundry-agent/deploy/references/voice-deploy.md": "81f046a77ba581131108fc00aa4db5476ba68963b2b4dfec20db691ecbf35297",
+            "foundry-agent/create/references/voice-agent/hosted-voice-bridge.md": "77423a16dc36c051abacca0fe692efb5d2f66af4fcfd97ebf7bbce487126d6cd",
+            "foundry-agent/create/references/voice-agent/hosted-voice-yaml.md": "08cceffc8b583cbcf7935540272dd8126e9e4e9772a71204ef241201078047bc",
+            "foundry-agent/create/references/voice-agent/prompt-and-hosted-voice-settings.md": "dbafdd8f9d6d52665087aa7f79f3ea5c4ec85046f833a9b95b4d5d48b0d6a261",
+            "foundry-agent/create/references/voice-agent/prompt-and-hosted-voice-smoke-test.md": "c55a92ae14b154b583b421a3c4159bf77f178e283b965902d59dd51d51c7be27",
+            "foundry-agent/create/references/voice-agent/prompt-voice-yaml.md": "87583c2449f0742bf5cd52010255295a9e98e4f94d7344be1be4f6061d12cf81",
+            "foundry-agent/deploy/deploy.md": "00afc86a4b1c252f08ab804bce9bce8302afcce8fa6c2e0aad715abb5c151856",
+            "foundry-agent/deploy/references/voice-deploy.md": "147f960d9a41dda1a1efad832f7fe319beb07d2ab12999ddd09c10305ddf160a",
             "foundry-agent/eval-datasets/eval-datasets.md": "02654e7ae740323ce61c94b1425135452ff44e1ca8d73bc89656282bafca0fa9",
             "foundry-agent/insights/insights.md": "22de2687e082980d7b4547db4c0f1190ba0c3ff95135028d655ae45fb73bd572",
             "foundry-agent/invocations-ws/invocations-ws.md": "7dc293f3222dbcfc4ab9d06847f9825814a1e44581a3823d5fa23b6d21c000f1",
-            "foundry-agent/invoke/invoke.md": "8383780fb8f84dc4cb8d9ba7464ac9ec49dd0cbc42e0973534bcf3c027f5d547",
+            "foundry-agent/invoke/invoke.md": "5007bfd658e420c9778962846f92ea82b77b8cee5c0e50c6b18029cca1ae5ccc",
             "foundry-agent/observe/observe.md": "be1c0584b0bc0a5ef33add774cb1b4bb11ff0e5c8fcb0285ecd74241205e25a1",
             "foundry-agent/routine/routine.md": "f7fe5adf57792ff1e4380533ef465b8dc601ea6196e9422917fdf7e1f9d0d78f",
             "foundry-agent/toolbox/toolbox.md": "2a40f895eb5975febede4d119c2549b7e6897d63d444cdcca1a27342b0df44c4",
-            "foundry-agent/trace/trace.md": "cb46d57ef65d3c38b4ca4145177ef38758bbb540c1f521a4bfd22886e547903c",
-            "foundry-agent/troubleshoot/troubleshoot.md": "ec0c54d86e757b1fb1aa22615dcadd5e5667f64b09978dca59bfed395a4f68dd",
+            "foundry-agent/trace/trace.md": "fa6961aecd245db5a560e0798271c7a01c5850b4117a11934375e6c0b788156e",
+            "foundry-agent/troubleshoot/troubleshoot.md": "e77fe4a945c25a5845d7731e3e3c3431bc45949c7a6b08ed58c669a3373f0c4d",
             "models/deploy-model/SKILL.md": "ae0de869fdaee1a6b6b04582e723a2363d482d85a5c119f1963a2c36eff5667c",
             "project/connections.md": "fc009f41df960263bc89b04bce8f2ee1b8872fc797ff30cf3eef021f575df75a",
             "quota/references/ptu-guide.md": "012db2f537dcb7da0a7d1caf773e04e66a96e142b7c3072dd98bfcc183c3d3f4",
@@ -142,15 +142,15 @@
     },
     "foundry-iq-skills@azure-skills": {
       "root": ".github/plugins/foundry-iq-skills",
-      "tree": "bf6b47d49b1da7de7014cf9c9c6b426ef2d96097",
-      "version": "0.2.8",
+      "tree": "ef5250a45e4c6e3068dc5656da5f223c22eaf946",
+      "version": "0.3.8",
       "skills": {
         "foundry-iq": {
-          "tree": "f0838bf8bb4d1c8c749810ddbb873d00765e211f",
+          "tree": "e907563309c2d1a13db3c7be4efb9cdcc5a71bbc",
           "files": {
-            "SKILL.md": "47bf0e61f49a648a511923324e25e8230ab6b793396017563130c6f8647de867"
+            "SKILL.md": "5a536ee63d11e23ba001e171d6235d812632ee7dc78e1c739aed9cc2df724d3c"
           },
-          "description": "Foundry IQ knowledge bases. WHEN: make local or Blob documents searchable; create/diagnose KBs; triage unsupported connectors or multi-source KB creation/reconfiguration (even with classic-search terms); connect existing KB to agents (including multi-source KBs); create/reuse a Search service; retrieve from an existing knowledge base with citations; no brand words needed. Read its procedure before query/target questions. NOT: other KB providers, repository-file search, classic Azure AI Search index/query/app work with no Foundry IQ KB or connector request, generic agent creation."
+          "description": "Use for Azure AI Search, Foundry IQ, document-grounded agents and graphs built over documents. WHEN: search, indexes, queries, access/connectivity failures, ingestion/freshness failures, retrieval quality, grounding, guidance or REST payloads; entity knowledge graphs (entities, relationships, multi-hop questions), topic graphs (corpus-wide themes), graph-backed grounding passages, ontologies (OWL drafts, versions, validation, export), or a Foundry IQ graph demo. Invoke before answering or making calls, even without Azure access. Covers vector/semantic/BM25 search. Not for other Azure products, Microsoft Graph API, or continuous evaluation."
         }
       }
     }
@@ -166,7 +166,8 @@
     ],
     "azure-advisor": [
       "azure-advisor",
-      "azure-advisor-actionability"
+      "azure-advisor-actionability",
+      "azure-advisor-cost-optimization"
     ],
     "azure-cost": [
       "cost-analysis",
@@ -183,6 +184,12 @@
       "azure-local",
       "azure-local-multi-rack"
     ],
+    "azure-observability": [
+      "assess-observability-health",
+      "connect-observability",
+      "troubleshoot-observability",
+      "verify-observability-fix"
+    ],
     "azure-skills": [
       "airunway-aks-setup",
       "appinsights-instrumentation",
@@ -190,6 +197,7 @@
       "azure-aigateway",
       "azure-app-onboard",
       "azure-app-onboard-prereq",
+      "azure-appservice-deploy",
       "azure-cloud-migrate",
       "azure-compliance",
       "azure-compute",
@@ -210,8 +218,10 @@
       "discover-azure-skills",
       "entra-agent-id",
       "entra-app-registration",
-      "microsoft-foundry",
-      "python-appservice-deploy"
+      "microsoft-foundry"
+    ],
+    "azure-support": [
+      "azure-support"
     ],
     "foundry-iq-skills": [
       "foundry-iq"

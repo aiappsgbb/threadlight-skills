@@ -1507,7 +1507,7 @@ def test_governed_ghcp_agent_defaults_to_microsoft_copilot_sdk_2_and_keeps_a_v1_
     generate = module("generate")
     template = (REFERENCES / "pyproject-maf.toml").read_text()
     v2 = generate.ghcp_pyproject(template, voice=False)
-    assert '"microsoft-copilot-sdk==2.0.1"' in v2 and "github-copilot-sdk" not in v2
+    assert '"microsoft-copilot-sdk==2.0.6"' in v2 and "github-copilot-sdk" not in v2
     v1_project = '[project]\nname = "a"\ndependencies = ["github-copilot-sdk==1.0.1"]\n'
     v1 = generate.ghcp_pyproject(template, voice=False, existing=v1_project)
     assert '"github-copilot-sdk==1.0.1"' in v1 and "microsoft-copilot-sdk" not in v1

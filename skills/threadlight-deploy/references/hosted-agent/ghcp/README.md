@@ -1,4 +1,4 @@
-> **Threadlight-owned reference.** Threadlight-owned GitHub Copilot SDK (GHCP) hosted-agent template. The official `azure-hosted-copilot-sdk` skill was retired; the official [microsoft-foundry deploy guidance](https://github.com/microsoft/azure-skills/blob/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/deploy/deploy.md) remains the authority for `azd` deploy. This reference keeps only the GHCP Invocations container template.
+> **Threadlight-owned reference.** Threadlight-owned GitHub Copilot SDK (GHCP) hosted-agent template. The official `azure-hosted-copilot-sdk` skill was retired; the official [microsoft-foundry deploy guidance](https://github.com/microsoft/azure-skills/blob/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/deploy/deploy.md) remains the authority for `azd` deploy. This reference keeps only the GHCP Invocations container template.
 >
 > Provenance: ported from `aiappsgbb/awesome-gbb@7f1de882` `skills/ghcp-hosted-agents/SKILL.md (+ references/)` (MIT License, Copyright (c) 2026 AI Global Black Belts — Microsoft). See [PROVENANCE.md](PROVENANCE.md). Sibling-skill names were rewritten to Threadlight or official `azure-skills` equivalents; skills without a mapping remain residual awesome-gbb names (see `skills/_shared/skill-dependencies.json`).
 
@@ -222,7 +222,7 @@ hosted agent on Foundry plus the mock MCP server on Azure Container Apps.
 | `azure.yaml` | `azure.ai.agent` + `containerapp` services, both `remoteBuild: true`; `postdeploy` hook |
 | `infra/main.bicep` | Foundry account + project (system identity), model deployment, ACR, ACA, Log Analytics; every role assigned by GUID, including the deployer's Foundry User (`53ca6127-db72-4b80-b1b0-d745d6d5456d`) at project scope and at account scope (Foundry evaluations call the judge model on the account endpoint); the App Insights project connection (category `AppInsights`) that makes Foundry inject `APPLICATIONINSIGHTS_CONNECTION_STRING` into the hosted agent; `tags` parameter |
 | `infra/main.parameters.json` | tags from `THREADLIGHT_OWNER`, `THREADLIGHT_PURPOSE`, `THREADLIGHT_DISPOSABLE` azd env values |
-| `mcp/Dockerfile`, `mcp/server.py`, `mcp/requirements.lock` | MCR base, exact hashed `mcp==1.29.1` (`--require-hashes`; mcp 2.x removes `mcp.server.fastmcp`), `SAMPLE_DATA_DIR` env (no path walk), `tool=` log lines for server-side proof |
+| `mcp/Dockerfile`, `mcp/server.py`, `mcp/requirements.lock` | MCR base, exact hashed `mcp==1.30.0` (`--require-hashes`; mcp 2.x removes `mcp.server.fastmcp`), `SAMPLE_DATA_DIR` env (no path walk), `tool=` log lines for server-side proof |
 | `dockerignore` | allowlist root `.dockerignore` (repo-root build context exceeds the ACR tar limit otherwise) |
 | `hooks/postdeploy.sh` | grants the agent identity Cognitive Services OpenAI User by GUID on the Foundry account (least privilege for inference) |
 
@@ -312,7 +312,7 @@ Proof boundaries:
   Voice host with a fake Copilot client: local Bridge handling only.
 - After deploy, run the official `microsoft-foundry` managed-voice smoke test
   (`foundry-agent/create/scripts/smoke_test_voice.py`, see
-  [voice-agent-smoke-test.md](https://github.com/microsoft/azure-skills/blob/v1.2.113/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/references/voice-agent-smoke-test.md)) against `<agent>-voice`. It proves the
+  [voice-agent-smoke-test.md](https://github.com/microsoft/azure-skills/blob/v1.2.147/.github/plugins/azure-skills/skills/microsoft-foundry/foundry-agent/create/references/voice-agent/prompt-and-hosted-voice-smoke-test.md)) against `<agent>-voice`. It proves the
   wrapper-to-agent path and a completed response with transcript and audio.
 - Speech recognition, outcome correctness, latency, barge-in and cost per call
   on scripted synthetic callers (16 kHz, 8 kHz telephony band, noise; English,
@@ -341,7 +341,7 @@ CopilotClient.create_session(provider={...})
 
 ### Provider Configuration
 
-The template targets **Microsoft Copilot SDK 2.x** (`microsoft-copilot-sdk==2.0.1`,
+The template targets **Microsoft Copilot SDK 2.x** (`microsoft-copilot-sdk==2.0.6`,
 formerly `github-copilot-sdk`). SDK 2.x no longer accepts the singular
 `provider` session option: a model is a **named provider connection** plus a
 **model definition** under `inference`, selected as `<provider>/<id>`

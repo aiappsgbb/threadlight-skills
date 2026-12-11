@@ -17,7 +17,7 @@ Verified public sources:
   `agent_governance_toolkit_core-5.0.0-py3-none-any.whl`,
   SHA256 `6f8494c5ada3d5824f90e56d5e450f8ca6fba9759c107f077bdc0c87b7c496d2`.
 - [Compliance 5.0.0](https://pypi.org/pypi/agent-governance-toolkit-compliance/5.0.0/json).
-- [ACS 0.3.1b0](https://pypi.org/pypi/agent-control-specification/0.3.1b0/json).
+- [ACS 0.3.1b1](https://pypi.org/pypi/agent-control-specification/0.3.1b1/json).
   Its published native wheel is Linux amd64. The tag's policy-engine SDK
   version is independently versioned (b1); this implementation uses the
   **installed b0 API**, not latest main or an implicit upgrade.

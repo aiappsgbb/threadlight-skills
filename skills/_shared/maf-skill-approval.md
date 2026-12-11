@@ -20,8 +20,8 @@ skills_provider = SkillsProvider.from_paths(
 
 These native flags were added in
 [Python 1.11.0](https://github.com/microsoft/agent-framework/pull/6867) and are
-supported by the quickstart's **1.13.0** baseline and the generated host's
-**1.14.0** pin. No SDK upgrade is needed. Leave
+supported from the quickstart's former **1.13.0** baseline onwards; the
+quickstart and the generated host now pin **1.22.0**. No SDK upgrade is needed. Leave
 `disable_run_skill_script_approval` at its default `False`; do not add a script
 runner implicitly. Preserve separately reviewed script policies, business-tool
 approvals, Agent Hooks, ACS and authenticated HITL paths.

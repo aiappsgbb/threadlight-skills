@@ -85,7 +85,7 @@ validation:
     . .venv/bin/activate
     pip install --quiet \
       "fastmcp~=2.14.7" \
-      "mcp~=1.29.0" \
+      "mcp~=1.30.0" \
       "azure-mgmt-appcontainers~=5.0.0" \
       "azure-cosmos~=4.16.3" \
       "azure-identity~=1.25.3" \

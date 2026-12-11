@@ -264,11 +264,12 @@ def test_ui_resolves_approval_with_human_decision(tmp_path):
 
     async def run():
         updates = []
+        session = agent.create_session()
         try:
-            async for update in agent.run("Triage RMA-001", stream=True):
+            async for update in agent.run("Triage RMA-001", stream=True, session=session):
                 updates.append(update)
         except RuntimeError as exc:
-            pending = pending_from_error("Triage RMA-001", updates, exc)
+            pending = pending_from_error("Triage RMA-001", updates, exc, session=session)
         assert isinstance(pending, PendingApproval)
         assert [r["tool"] for r in pending.describe()] == ["returns_record_recommendation"]
         return await continue_turn(agent, pending, approved=True)
@@ -276,6 +277,15 @@ def test_ui_resolves_approval_with_human_decision(tmp_path):
     turn = asyncio.run(run())
     assert turn.text == '{"status":"finished"}'
     assert "ok" in " ".join(str(r) for r in _results(model))
+
+
+def test_resume_without_the_paused_session_is_an_explicit_error(tmp_path):
+    from threadlight_quickstart.approvals import PendingApproval, continue_turn
+
+    layout = _project(tmp_path)
+    agent, _ = agent_wiring.build_agent(layout, chat_client=Model(outputs()))
+    turn = asyncio.run(continue_turn(agent, PendingApproval(messages=[], requests=[]), approved=True))
+    assert turn.error.startswith("approval_session_missing")
 
 
 def test_streamlit_turn_hands_a_pending_write_to_the_approval_panel(tmp_path, monkeypatch):
@@ -330,11 +340,12 @@ def test_human_can_approve_a_skill_script_but_headless_policy_cannot(tmp_path):
     agent, _ = agent_wiring.build_agent(layout, chat_client=model)
 
     async def human():
+        session = agent.create_session()
         try:
-            await agent.run("go")
+            await agent.run("go", session=session)
         except RuntimeError as exc:
             from threadlight_quickstart.approvals import pending_from_error
-            pending = pending_from_error("go", [], exc)
+            pending = pending_from_error("go", [], exc, session=session)
         assert isinstance(pending, PendingApproval)
         return await continue_turn(agent, pending, approved=True)
 

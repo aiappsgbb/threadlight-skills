@@ -20,8 +20,8 @@ The actual application uses the Task10 `maf-container.py` factory, one native
 Agent Hooks bundle before application middleware, and the shared ACS provider.
 Exact distributions/versions come from `skills/_shared/governance-upstream-pin.json`
 in the catalog: **agent-governance-toolkit-core** 5.0.0 (not the umbrella package),
-ACS 0.3.1b0, Agent Hooks 0.1.0a5, MAF core 1.14.0, Foundry 1.11.0, hosting
-1.0.0b260813, OPA 1.18.2 with its pinned release hash.
+ACS 0.3.1b1, Agent Hooks 0.1.0a5, MAF core 1.22.0, Foundry 1.14.1, hosting
+1.0.0b261015, OPA 1.18.2 with its pinned release hash.
 
 ## Business boundary
 

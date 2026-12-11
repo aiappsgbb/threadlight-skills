@@ -4,11 +4,15 @@ version = "1.0.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "agent-governance-toolkit-core==5.0.0",
-    "agent-control-specification==0.3.1b0",
+    "agent-control-specification==0.3.1b1",
     "agent-hooks-sdk==0.1.0a5",
-    "agent-framework-core==1.14.0",
-    "agent-framework-foundry==1.11.0",
-    "agent-framework-foundry-hosting==1.0.0b260813",
+    "agent-framework-core==1.22.0",
+    "agent-framework-foundry==1.14.1",
+    "agent-framework-foundry-hosting==1.0.0b261015",
+    # agent-framework-openai 1.17+ re-sends the finished call with merge_mode=replace, which foundry-hosting before 1.0.0b261208 appends to the streamed arguments (duplicated JSON).
+    "agent-framework-openai==1.16.0",
+    # openai 3 moves together with mcp 2 and agent-framework-foundry 2.0.
+    "openai==2.54.0",
     "azure-ai-projects==2.3.0",
     "azure-ai-agentserver-core==2.3.0",
     "azure-ai-agentserver-responses==2.4.0",
@@ -16,7 +20,7 @@ dependencies = [
     "azure-identity==1.25.3",
     "azure-cosmos==4.16.1",
     "threadlight-govern-control-plane==0.5.0",
-    "mcp==1.29.1",
+    "mcp==1.30.0",
     "PyYAML==6.0.3",
 ]
 

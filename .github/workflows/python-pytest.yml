@@ -92,11 +92,13 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.12"
-      - name: Install quickstart with its minimum supported native SDK
+      - name: Install quickstart with its pinned native SDK
+        # The quickstart pins agent-framework-core ~=1.22.0 (AgentSession-bound
+        # approvals); its constraints lock the rest of the resolved set.
         run: >-
           python -m pip install
+          -c skills/threadlight-local-test/references/quickstart/constraints.txt
           "./skills/threadlight-local-test/references/quickstart[test]"
-          "agent-framework==1.13.0" "agent-framework-core==1.13.0"
       - name: Real native skill dispatch and unattended approval boundaries
         # Deterministic model only; actual Agent, SkillsProvider and dispatch.
         run: python -m pytest skills/threadlight-local-test/references/quickstart/tests/ -q
@@ -239,7 +241,7 @@ jobs:
           python-version: "3.13"
       - name: Install unit and real governance protocol dependencies
         run: |
-          python -m pip install --upgrade pip pytest pyyaml packaging "jsonschema[format]==4.26.0" markdown-it-py "mcp==1.29.1" "httpcore==1.0.9" "azure-ai-projects==2.3.0" "openai==2.54.0" "azure-ai-agentserver-invocations==1.3.0" "azure-ai-agentserver-core==2.3.0" "azure-ai-agentserver-responses==2.4.0" "httpx==0.28.1" ./skills/threadlight-govern/references/control-plane
+          python -m pip install --upgrade pip pytest pyyaml packaging "jsonschema[format]==4.26.0" markdown-it-py "mcp==1.30.0" "httpcore==1.0.9" "azure-ai-projects==2.3.0" "openai==2.54.0" "azure-ai-agentserver-invocations==1.3.0" "azure-ai-agentserver-core==2.3.0" "azure-ai-agentserver-responses==2.4.0" "httpx==0.28.1" ./skills/threadlight-govern/references/control-plane
           python -m pip install --no-deps ./skills/threadlight-govern/references/gateway
       - name: Guard - SKILL.md description length (<=1024 chars)
         # Deterministic per-PR guard for the silent loader-drop regression:
@@ -400,7 +402,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install self-check dependencies
-        run: python -m pip install pytest pyyaml "jsonschema[format]==4.26.0" "mcp==1.29.1"
+        run: python -m pip install pytest pyyaml "jsonschema[format]==4.26.0" "mcp==1.30.0"
       - name: Ensure bicep CLI
         run: |
           if ! command -v bicep >/dev/null; then

@@ -62,7 +62,7 @@ MODEL_GATEWAYS = ("none", "apim", "external")
 # Copilot SDK line of the GHCP agent: v2 = microsoft-copilot-sdk 2.x (default);
 # v1 = github-copilot-sdk 1.0.x escape hatch for pilots that still need it
 # (e.g. Microsoft Agent Framework Copilot adapters require github-copilot-sdk<2.0).
-SDK_LINES = {"v2": ("microsoft-copilot-sdk==2.0.1", GHCP), "v1": ("github-copilot-sdk==1.0.1", GHCP / "sdk-v1")}
+SDK_LINES = {"v2": ("microsoft-copilot-sdk==2.0.6", GHCP), "v1": ("github-copilot-sdk==1.0.1", GHCP / "sdk-v1")}
 # SPEC § 11c data services the private profile provisions with private endpoints.
 PRIVATE_DATA_MODULES = {"ai-search": "enableAiSearch", "storage-blob": "enableStorage", "key-vault": "enableKeyVault"}
 if str(DEPLOY.parent.parent) not in sys.path:

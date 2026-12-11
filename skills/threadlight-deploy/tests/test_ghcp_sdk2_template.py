@@ -197,10 +197,10 @@ def test_sdk_line_v1_keeps_the_flat_provider_config_shape(monkeypatch):
 
 def test_template_pins_microsoft_copilot_sdk_2_and_stages_the_native_runtime():
     deps = tomllib.loads((GHCP / "pyproject.toml").read_text())["project"]["dependencies"]
-    assert "microsoft-copilot-sdk==2.0.1" in deps
+    assert "microsoft-copilot-sdk==2.0.6" in deps
     assert not any(dep.startswith("github-copilot-sdk") for dep in deps)
     lock = (GHCP / "requirements.lock").read_text()
-    assert "\nmicrosoft-copilot-sdk==2.0.1 " in lock and "github-copilot-sdk==" not in lock
+    assert "\nmicrosoft-copilot-sdk==2.0.6 " in lock and "github-copilot-sdk==" not in lock
     dockerfile = (GHCP / "Dockerfile").read_text()
     assert "python -m copilot download-runtime --in-process" in dockerfile
     assert dockerfile.index("COPILOT_CLI_EXTRACT_DIR") < dockerfile.index("download-runtime")

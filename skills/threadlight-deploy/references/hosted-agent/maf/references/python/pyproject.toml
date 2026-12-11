@@ -11,10 +11,11 @@
 #      responses 2.4.0 / invocations 1.3.0 line directly and exactly so a
 #      minor release cannot silently change fresh container builds.
 #   3. Floating `azure-ai-projects` via transitive resolution — pin direct
-#      `azure-ai-projects~=2.3.0` because Foundry is still held below 2.4.
+#      `azure-ai-projects~=2.3.0`: the hosted lifecycle and safe-check observe
+#      the 2.3.0 wire contract, and 2.5+ requires openai 3.
 #   4. `agent-framework-core[mcp]` extra — does NOT exist. MCP tools
 #      are top-level exports of agent_framework; the bare pin already covers them.
-#   5. Missing `mcp~=1.29.0` — agent_framework_foundry_hosting imports
+#   5. Missing `mcp~=1.30.0` — agent_framework_foundry_hosting imports
 #      `from mcp import McpError` at module-load time; container crashes at
 #      startup with `ModuleNotFoundError: No module named 'mcp'` even when no
 #      MCP tool is wired. Surfaces as `session_not_ready` after 60s timeout —
@@ -28,9 +29,11 @@ name = "my-agent"
 version = "1.0.0"
 requires-python = ">=3.12"
 dependencies = [
-    "agent-framework-core~=1.14.0",
-    "agent-framework-foundry~=1.11.0",
-    "agent-framework-foundry-hosting==1.0.0b260813",
+    "agent-framework-core~=1.22.0",
+    "agent-framework-foundry~=1.14.1",
+    "agent-framework-foundry-hosting==1.0.0b261015",
+    # agent-framework-openai 1.17+ re-sends the finished call with merge_mode=replace, which foundry-hosting before 1.0.0b261208 appends to the streamed arguments (duplicated JSON).
+    "agent-framework-openai==1.16.0",
     "azure-ai-agentserver-core==2.3.0",
     "azure-ai-agentserver-responses==2.4.0",
     "azure-ai-agentserver-invocations==1.3.0",
@@ -38,7 +41,7 @@ dependencies = [
     # Optimizer-ready baseline loader (load_config); prerelease pinned explicitly.
     "azure-ai-agentserver-optimization==1.0.0b1",
     "azure-identity~=1.25.3",
-    "mcp~=1.29.0",
+    "mcp~=1.30.0",
     "python-dotenv~=1.2.2",
     # Pinned directly: the optimization sample's requirements crashed at start
     # with ModuleNotFoundError: httpx when these came only transitively.
