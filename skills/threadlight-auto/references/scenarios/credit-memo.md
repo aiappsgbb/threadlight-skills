@@ -20,7 +20,7 @@ Use threadlight-auto with the credit-memo scenario:
 | Industry | SMB term-loan credit decisioning | Mention "commercial real estate" / "equipment finance" / "trade finance" |
 | Agent shape | 1 Foundry hosted agent loading 6 markdown SKILLs into system prompt + 5 function tools | `--simple` for single-SKILL shape |
 | Model | `gpt-5.4-mini` GlobalStandard cap 30 | `--model gpt-5.4` for harder reasoning |
-| Region | `westus3` → fallback `eastus2` → `northcentralus` | `--region <name>` |
+| Region | `westus3`; on quota failure the [region fallback policy](../../SKILL.md#region-fallback-policy) (`eastus2` → `northcentralus` only without a declared residency) | `--region <name>` |
 | 6 SKILLs loaded | bureau-data-fetcher, ratio-calculator, statement-analyzer, policy-grounder, kyc-cross-checker, memo-drafter | Customize via `src/agent/skills/*.md` post-generation |
 | 5 tools | get_application_data, get_policy_section, get_credit_bureau_report, get_kyc_record, get_financial_statement | Read seeded JSON fixtures |
 

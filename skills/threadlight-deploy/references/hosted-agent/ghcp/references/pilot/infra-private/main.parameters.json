@@ -58,6 +58,21 @@
     "aiSearchLocation": {
       "value": "${THREADLIGHT_AI_SEARCH_LOCATION=}"
     },
+    "acaLocation": {
+      "value": "${ACA_LOCATION=}"
+    },
+    "enableDocumentAttackDetection": {
+      "value": "${THREADLIGHT_DOCUMENT_ATTACK_DETECTION=false}"
+    },
+    "enableOpsAlerts": {
+      "value": "${THREADLIGHT_OPS_ALERTS=false}"
+    },
+    "alertEmail": {
+      "value": "${THREADLIGHT_ALERT_EMAIL=}"
+    },
+    "monthlyBudget": {
+      "value": "${THREADLIGHT_MONTHLY_BUDGET=0}"
+    },
     "tags": {
       "value": {
         "owner": "${THREADLIGHT_OWNER}",

@@ -284,7 +284,7 @@ Parsing rules:
 - **Customer name** — look for `for <Name>` or `customer=<Name>` (default: derived from scenario)
 - **Tenant alias** — look for `tenant=<alias>` or `in <alias>`, default to `~/.azure-tenants/index.json` `default_alias`
 - **AZD env** — look for `env=<name>`, default `dev`
-- **Region** — look for `region=<name>` or `in <region>`, default `westus3` (auto-fallback to `eastus2` → `northcentralus` on quota fail)
+- **Region** — look for `region=<name>` or `in <region>`, default `westus3`. On a quota failure the F-03 fallback follows the [region fallback policy](#region-fallback-policy): never outside a declared SPEC § 12 residency, never automatic for a production-bound pilot
 - **Workspace dir** — derived from `<customer-slug>-<scenario>`, written to `~/Repos/<slug>/` if not specified
 
 ### Structured (power-user override)
@@ -605,9 +605,29 @@ covered in [`threadlight-deploy` § Deploy-time failure-mode index](../threadlig
 
 | Signature | Recovery | Retry limit | Logged to |
 |---|---|---|---|
-| `azd provision` → `InsufficientQuota for "gpt-5.4-mini"` (F-03) | Probe `westus3`, `eastus2`, `northcentralus` via `az cognitiveservices usage list`. Pick first with `currentValue < limit - 30`. Async-delete partial RG (`az group delete --no-wait`). Re-write `specs/SPEC.md § Region`. Set `azd env set AZURE_LOCATION <new>`. Retry `azd provision`. | 1 | `docs/auto-run.md` |
+| `azd provision` → `InsufficientQuota for "gpt-5.4-mini"` (F-03) | Read the [region fallback policy](#region-fallback-policy) first: `deployment_target` `production-bound` or undeclared → HARD STOP and ask; `residency` declared in SPEC § 12 → probe only that geography's regions; `demo-sandbox` / `customer-pilot` without residency → probe `westus3`, `eastus2`, `northcentralus`. Probe via `az cognitiveservices usage list`. Pick first with `currentValue < limit - 30`; none → HARD STOP. Async-delete partial RG (`az group delete --no-wait`). Re-write `specs/SPEC.md § Region`. Set `azd env set AZURE_LOCATION <new>`. Record a `recovery_events` entry with the policy inputs. Retry `azd provision`. | 1 | `docs/auto-run.md` |
 | `azd provision` → `[ImageError]` on ACA app first revision (F-05) | Wait 90 s (RBAC propagation). Verify ACA UAMI has AcrPull on ACR via `az role assignment list`. Retry `azd provision`. | 1 | `docs/auto-run.md` |
 | `azd deploy <agent>` → `[ImageError] Failed to pull container image` (Foundry project MI side, F-06) | Pull project MI principal_id from Foundry account. Verify `AcrPull` on ACR. If missing, `az role assignment create`. Wait 60 s. Retry `azd deploy <agent>`. | 1 | `docs/auto-run.md` |
+
+### Region fallback policy
+
+A region change is proportionate to the project, never the same for all of them
+(F-03 here; the private profile's Container Apps environment fallback, deploy
+failure mode F-24, uses the same rule in `hooks/preprovision.sh`):
+
+| Input (authority order) | Value | Fallback |
+|---|---|---|
+| `deployment_target`: SPEC § 11f, else `specs/deployment-posture.md` | `demo-sandbox`, `customer-pilot` | automatic; recorded, not asked |
+| | `production-bound`, or not declared | HARD STOP: ask the operator which region, or to wait and retry |
+| `residency`: SPEC § 12 | `EU` | only EU/EFTA regions (the [EU Data Boundary](https://learn.microsoft.com/privacy/eudb/eu-data-boundary-learn) covers EU and EFTA countries): `swedencentral`, `germanywestcentral`, `francecentral`, `italynorth`, `polandcentral`, `spaincentral`, `northeurope`, `westeurope`, `norwayeast`, `switzerlandnorth` |
+| | `UK` / `US` / `India` | only that country's regions (`uksouth`, `ukwest` / `westus3`, `eastus2`, `northcentralus`, … / `centralindia`, `southindia`) |
+| | `multi-region` | only the regions SPEC § 12 names |
+| | not declared | the default order `westus3` → `eastus2` → `northcentralus` |
+
+Each automatic move appends a `recovery_events` entry (signature, old and new
+region, `deployment_target`, `residency`) to `.threadlight/auto-state.json` and
+`docs/auto-run.md`. Quota and model availability differ per region: the probe
+decides, the table only limits where it looks.
 
 ### Signatures we surface as HARD STOPs (no auto-fix attempt)
 
@@ -657,7 +677,7 @@ Production-ready scorecard:
   artifact that turns a demo into a hand-off package.
 
 Auto-recovery events:
-  [1] InsufficientQuota in swedencentral → switched to westus3
+  [1] InsufficientQuota in swedencentral → switched to germanywestcentral (demo-sandbox, residency EU)
   (full log in docs/auto-run.md)
 
 Next steps:

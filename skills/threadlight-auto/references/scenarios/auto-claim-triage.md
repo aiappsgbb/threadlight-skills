@@ -26,7 +26,7 @@ threadlight-auto: Build an auto-claim triage agent for Contoso Mutual
 |---|---|---|
 | Industry | P&C auto-insurance carrier | Mention "homeowners" / "commercial auto" / "renters" |
 | Model | `gpt-5.4-mini` GlobalStandard cap 30 | `--model gpt-4o-mini` or `--model gpt-5.4` |
-| Region | `westus3` → fallback `eastus2` → `northcentralus` | `--region <name>` |
+| Region | `westus3`; on quota failure the [region fallback policy](../../SKILL.md#region-fallback-policy) (`eastus2` → `northcentralus` only without a declared residency) | `--region <name>` |
 | Tools | 3 in-process Python tools (`lookup_policy`, `check_fraud_signals`, `estimate_repair_cost`) | Add `--mcp` to swap for an MCP backend |
 | Persistence | None (stateless) | Add `--cosmos` to provision Cosmos + claim-history tool |
 | Eval | 8-item smoke dataset, 2 graders | Out of the box |
