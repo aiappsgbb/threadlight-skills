@@ -862,6 +862,28 @@ harness_egress_mode: Audit           # with agent_type: harness: Audit | Enforce
 voice_frontend: none          # none | hosted-voice. Opt-in voice front-end (Foundry Hosted Voice, preview) on the hosted agent; item 2c
 voice_name: null              # optional with voice_frontend: hosted-voice: Azure voice, e.g. it-IT-IsabellaMultilingualNeural (default en-US-AvaMultilingualNeural; multilingual voices speak the caller language)
 voice_hold_text: null          # optional with voice_frontend: hosted-voice: hold message spoken during slow tool turns, in the voice's language
+autopilot_publish: none       # none | blueprint. Opt-in Foundry autopilot blueprint (preview) published from the hosted agent; item 2e
+autopilot_opt_in_source: null   # REQUIRED with autopilot_publish: blueprint: must be `user` (an agent-written value is not an opt-in)
+autopilot_opt_in_evidence: null # REQUIRED with autopilot_publish: blueprint: quote of the user's request for an agent that acts as itself in Microsoft 365
+autopilot_fit:                  # REQUIRED with autopilot_publish: blueprint: any disqualifier or null refuses it (runtime-policy.json autopilot_disqualifiers)
+  acts_as_itself_in_m365: null          # false disqualifies: an assistive or background service agent fits instead
+  pattern: null                         # group | company-wide | personal
+  channel_path: null                    # native-activity | responses-channel (not documented for autopilots); invocations disqualifies
+  m365_write_seam: null                 # none | governed-mcp; anything else disqualifies
+  manager_named: null                   # false disqualifies: every instance needs a manager
+  frontier_enrolled: null               # prerequisite: unknown or false keeps the blueprint not tenant-ready
+  agent365_terms_accepted: null         # prerequisite
+  m365_copilot_or_agent365_license: null  # prerequisite
+  frontier_seat_available: null         # prerequisite: one Frontier seat per hired instance
+  tenant_admin_approver: null           # prerequisite: global-administrator | ai-administrator
+autopilot_publish_details:      # optional with autopilot_publish: blueprint: display details users see (no secrets)
+  display_name: null                    # defaults to the manifest name
+  app_version: 1.0.0
+  can_respond_without_mention: false    # true answers every message on its Teams surfaces
+  developer_name: null
+  developer_website_url: null
+  privacy_url: null
+  terms_of_use_url: null
 copilot_builtin_tools: none    # none, or Copilot CLI built-ins by name (web_fetch, view, glob, grep or rg, bash, create, edit, sql, task); GHCP agents otherwise get only their MCP tools and skills
 copilot_builtin_tools_opt_in_source: null  # REQUIRED with copilot_builtin_tools: must be `user`
 copilot_builtin_tools_reason: null         # REQUIRED with copilot_builtin_tools: why the process needs it, e.g. "read the public returns policy page"
@@ -919,6 +941,16 @@ capability_signals:                     # machine-readable booleans + unresolved
   agent-written `voice_frontend` is not an opt-in and the agent stays text-only.
   Default `none`. See item 2c of
   [`foundry-only-agents.md`](../../_shared/foundry-only-agents.md).
+- `autopilot_publish: blueprint` keeps `agent_type: hosted` and publishes the
+  hosted agent as a Foundry autopilot blueprint (preview): each hired instance
+  gets its own Entra agent user account and acts as itself in Microsoft 365. It
+  needs an explicit user opt-in (`autopilot_opt_in_source: user`,
+  `autopilot_opt_in_evidence`, `preview_acknowledged: true`) and an
+  `autopilot_fit` record. An agent-written `autopilot_publish` without that user
+  provenance is not an opt-in: the hosted agent stays unpublished. Default
+  `none`. See item 2e of
+  [`foundry-only-agents.md`](../../_shared/foundry-only-agents.md) and
+  [`foundry-autopilot.md`](../../_shared/foundry-autopilot.md).
 - `copilot_builtin_tools` stays `none` by default: a GHCP hosted agent exposes
   only its SPEC MCP tools, custom tools and skills, never the Copilot CLI
   built-ins (shell, file edits, web fetch, sub-agents). Name a built-in only
@@ -950,6 +982,25 @@ estimated or measured). A `fit` verdict is not an opt-in.
 | Reason | Kind |
 | --- | --- |
 | <disqualifier id: harness_fit.<field>=<answer> (reason)> | disqualifier |
+| <advisory> | advisory |
+```
+
+#### Autopilot fit verdict
+
+Only when the user asked for an agent that acts as itself in Microsoft 365, or
+`autopilot_publish: blueprint`. Render with
+`python <threadlight-skills>/skills/_shared/agent_type_policy.py --spec specs/SPEC.md --autopilot-verdict-md`
+(in Cowork, apply `autopilot_disqualifiers` and `autopilot_prerequisites` of
+`runtime-policy.json` by hand). `fit` with pending prerequisites means the design
+holds but the tenant is not ready yet. A `fit` verdict is not an opt-in.
+
+```markdown
+**Autopilot fit verdict: <fit | not-fit | not-assessed>** (tenant-ready: <yes | no>)
+
+| Reason | Kind |
+| --- | --- |
+| <disqualifier id: autopilot_fit.<field>=<answer> (reason)> | disqualifier |
+| <prerequisite id: reason> | pending prerequisite |
 | <advisory> | advisory |
 ```
 

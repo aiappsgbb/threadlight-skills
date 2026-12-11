@@ -140,6 +140,13 @@
         "in-process policy"
       ],
       "owner": "threadlight-govern"
+    },
+    {
+      "prompt": "Publish our Threadlight agent as a Foundry autopilot blueprint",
+      "triggers": [
+        "Foundry autopilot blueprint"
+      ],
+      "owner": "threadlight-deploy"
     }
   ]
 }

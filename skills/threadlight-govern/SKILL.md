@@ -11,7 +11,7 @@ description: >-
   (AGT) in-process policy middleware reference (references/agt-inprocess).
   Not for model content filtering, red-team scans or quality evaluations.
 metadata:
-  version: "2.2.0"
+  version: "2.2.1"
 ---
 
 # Threadlight Govern — policy into selected runtime enforcement
@@ -107,6 +107,13 @@ consequential writes are client function tools answered by
 [`references/harness/function_bridge.py`](references/harness/function_bridge.py)
 through the same gateway dispatcher, a different PEP placement whose claims are
 listed in [`references/harness/README.md`](references/harness/README.md).
+
+A Foundry autopilot blueprint (`autopilot_publish: blueprint`, preview) acts as
+its own agent user account in Microsoft 365: key policy, approval and audit on
+the instance identity and the requesting person separately, route consequential
+Microsoft 365 writes through a governed MCP tool, and treat the blueprint block
+as the kill switch. Consent governs the token, not data access. See
+[`../_shared/foundry-autopilot.md`](../_shared/foundry-autopilot.md).
 
 ## Pins, migration and verification
 

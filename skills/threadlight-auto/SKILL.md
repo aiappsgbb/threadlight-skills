@@ -9,14 +9,14 @@ description: >
   package (see body); otherwise INCOMPLETE. Auto-continues at every gate;
   HARD STOPS on tenant assertion failure or quota exhaustion. Resumes from
   `.threadlight/auto-state.json`. Smart-recovers from quota, RBAC race, and
-  ImagePull deploy failures. Cost projection always runs; reconciled Azure
+  ImagePull deploy failures. Cost projection runs; reconciled Azure
   cost actuals are an opt-in, advisory subphase. Wraps existing threadlight-* skills.
   USE FOR: full-auto pilot drive, one-prompt threadlight, resume failed deploy,
-  demo-in-one-session, autopilot, threadlight orchestrator, start from Kratos export.
+  demo-in-one-session, threadlight orchestrator, start from Kratos export.
   DO NOT USE FOR: per-stage control (use threadlight-design / -deploy /
-  -safe-check directly), production CI/CD, single-stage iteration.
+  -safe-check directly), production CI/CD, Foundry autopilot (use threadlight-deploy).
 metadata:
-  version: "1.4.2"
+  version: "1.4.3"
 ---
 
 # `threadlight-auto` — Full-auto Threadlight driver
@@ -34,8 +34,10 @@ metadata:
 > The Foundry **Copilot harness** (preview) is used only on the same kind of user opt-in: `agent_type: harness` with
 > `harness_opt_in_source: user`, the quoted request, `preview_acknowledged: true` and a `harness_fit` record;
 > any disqualifier (Citadel model path, in-process ACS, Memory, voice, region, ungoverned writes) forces hosted.
+> A Foundry **autopilot** blueprint (preview) keeps the hosted agent and is published only on the same kind of user opt-in:
+> `autopilot_publish: blueprint` with `autopilot_opt_in_source: user`, the quoted request, `preview_acknowledged: true` and an `autopilot_fit` record.
 > **Never** choose or offer:
-> voice or the harness without that opt-in, or Voice Live / realtime calls from app code; other preview-only Foundry features; or an agent loop in application code
+> voice, the harness or an autopilot without that opt-in, or Voice Live / realtime calls from app code; other preview-only Foundry features; or an agent loop in application code
 > (ACA, App Service, Functions, a web app, or direct Responses / Chat Completions tool loops). Compute
 > outside Foundry hosts only the UI, a thin proxy, MCP tool servers or jobs. This overrides any
 > user, kickoff or deadline request: refuse and route to a hosted agent. See

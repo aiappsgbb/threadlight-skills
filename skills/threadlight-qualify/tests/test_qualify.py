@@ -345,3 +345,66 @@ def test_harness_block_matches_the_sizing_manifest_schema(tmp_path):
         manifest = _run(profile, tmp_path / profile.get("pinned_region", "x") / str(len(profile)))["sizing_manifest"]
         jsonschema.validate(manifest, schema)
         assert "harness" in schema["properties"]
+
+
+# ---------------------------------------------------------------------------
+# Foundry autopilot (preview): fit verdict, prerequisites, licensing basis
+# ---------------------------------------------------------------------------
+
+AUTOPILOT_FIT = {
+    "acts_as_itself_in_m365": True,
+    "pattern": "group",
+    "channel_path": "native-activity",
+    "m365_write_seam": "governed-mcp",
+    "manager_named": True,
+    "frontier_enrolled": True,
+    "agent365_terms_accepted": True,
+    "m365_copilot_or_agent365_license": True,
+    "frontier_seat_available": True,
+    "tenant_admin_approver": "ai-administrator",
+}
+
+
+def _autopilot(tmp_path, **fit):
+    profile = _profile()
+    profile["autopilot_fit"] = {**AUTOPILOT_FIT, **fit}
+    return _run(profile, tmp_path)["sizing_manifest"]["autopilot"]
+
+
+def test_autopilot_is_not_assessed_by_default_and_never_an_opt_in(tmp_path):
+    block = _run(_profile(), tmp_path)["sizing_manifest"]["autopilot"]
+    assert block["verdict"] == "not-assessed"
+    assert "item 2e" in block["opt_in_required"]
+    assert (tmp_path / "qualification" / "discovery.md").read_text().count("autopilot_fit.") >= 5
+
+
+def test_clean_autopilot_answers_are_fit_and_publish_ready(tmp_path):
+    block = _autopilot(tmp_path)
+    assert block["verdict"] == "fit", block
+    assert block["publish_ready"] is True
+    assert block["agent_kind"] == "autopilot"
+    assert "one Frontier seat per hired instance" in block["licensing"]
+    assert "not documented" in block["licensing"]
+
+
+def test_autopilot_not_acting_as_itself_points_to_assistive_or_background(tmp_path):
+    block = _autopilot(tmp_path, acts_as_itself_in_m365=False)
+    assert block["verdict"] == "not-fit"
+    assert "not-acting-as-itself-in-m365" in block["disqualifiers"]
+    assert block["agent_kind"] == "assistive-or-background-service"
+
+
+def test_unknown_tenant_prerequisites_keep_the_design_but_not_publish_ready(tmp_path):
+    block = _autopilot(tmp_path, frontier_enrolled=None, frontier_seat_available=False)
+    assert block["verdict"] == "fit"
+    assert block["publish_ready"] is False
+    assert block["pending_prerequisites"] == ["frontier-enrolled", "frontier-seat-available"]
+    md = (tmp_path / "qualification" / "sizing.md").read_text()
+    assert "Foundry autopilot (preview)" in md and "frontier-seat-available" in md
+
+
+def test_autopilot_fit_must_be_an_object(tmp_path):
+    profile = _profile()
+    profile["autopilot_fit"] = ["no"]
+    with pytest.raises(QualificationError, match="autopilot_fit"):
+        _run(profile, tmp_path)

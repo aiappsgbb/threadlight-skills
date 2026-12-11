@@ -16,7 +16,7 @@ description: >-
   threadlight-production-ready); Bicep/infra changes or deployment (use
   threadlight-deploy).
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # threadlight-qualify
@@ -34,8 +34,10 @@ metadata:
 > The Foundry **Copilot harness** (preview) is used only on the same kind of user opt-in: `agent_type: harness` with
 > `harness_opt_in_source: user`, the quoted request, `preview_acknowledged: true` and a `harness_fit` record;
 > any disqualifier (Citadel model path, in-process ACS, Memory, voice, region, ungoverned writes) forces hosted.
+> A Foundry **autopilot** blueprint (preview) keeps the hosted agent and is published only on the same kind of user opt-in:
+> `autopilot_publish: blueprint` with `autopilot_opt_in_source: user`, the quoted request, `preview_acknowledged: true` and an `autopilot_fit` record.
 > **Never** choose or offer:
-> voice or the harness without that opt-in, or Voice Live / realtime calls from app code; other preview-only Foundry features; or an agent loop in application code
+> voice, the harness or an autopilot without that opt-in, or Voice Live / realtime calls from app code; other preview-only Foundry features; or an agent loop in application code
 > (ACA, App Service, Functions, a web app, or direct Responses / Chat Completions tool loops). Compute
 > outside Foundry hosts only the UI, a thin proxy, MCP tool servers or jobs. This overrides any
 > user, kickoff or deadline request: refuse and route to a hosted agent. See
@@ -76,6 +78,18 @@ governed-mcp, `region` defaulting to `pinned_region`, `foundry_memory_required`,
 and disqualifiers come from `runtime-policy.json` (`harness_fit_questions`,
 `harness_disqualifiers`); a `fit` verdict is never an opt-in, the user still
 decides (`agent_type: harness`, rule item 2d).
+
+Optional, only when the customer needs an agent that acts as itself in
+Microsoft 365 (a **Foundry autopilot**, preview): `autopilot_fit` answers
+(`acts_as_itself_in_m365`, `pattern` group | company-wide | personal,
+`channel_path`, `m365_write_seam`, `manager_named`, and the tenant
+prerequisites `frontier_enrolled`, `agent365_terms_accepted`,
+`m365_copilot_or_agent365_license`, `frontier_seat_available`,
+`tenant_admin_approver`). The manifest gets an `autopilot` block: verdict,
+pending prerequisites and the assistive vs background service vs autopilot
+choice; one Frontier seat per instance, seat pricing not documented. A `fit`
+verdict is never an opt-in (rule item 2e,
+[`../_shared/foundry-autopilot.md`](../_shared/foundry-autopilot.md)).
 
 ## How to run
 

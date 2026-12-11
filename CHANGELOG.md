@@ -7,6 +7,50 @@ field.
 
 ## [Unreleased]
 
+### 2.84.0: Foundry autopilot blueprints (preview), opt-in guidance and offline checks
+
+- **Why.** Foundry now documents autopilots: a hosted agent published as a
+  blueprint whose hired instances each get an Entra agent user account and act
+  as themselves in Microsoft 365
+  ([overview](https://learn.microsoft.com/azure/foundry/agents/concepts/autopilot-overview),
+  [quickstart](https://learn.microsoft.com/azure/foundry/agents/how-to/agent-365),
+  [lifecycle](https://learn.microsoft.com/azure/foundry/agents/concepts/autopilot-lifecycle)).
+  Neither the official skills nor awesome-gbb covered it, and
+  `threadlight-auto` claimed the bare word "autopilot".
+- **Rule** (`foundry-only-agents.md` item 2e). `autopilot_publish: blueprint`
+  keeps `agent_type: hosted` and needs the user's explicit, preview-acknowledged
+  opt-in plus an `autopilot_fit` record; never on the agent's own initiative.
+  `runtime-policy.json` adds `autopilot_disqualifiers` (not acting as itself,
+  unknown pattern, undocumented channel path such as Invocations, ungoverned
+  Microsoft 365 writes, no manager), `autopilot_prerequisites` (Frontier,
+  Agent 365 terms, licence, seat, Global or AI Administrator approver: unknown
+  keeps the blueprint not tenant-ready) and the documented publish API.
+  `agent_type_policy.py` gains `resolve_autopilot`, `autopilot_fit_verdict` and
+  `--autopilot-json` / `--autopilot-verdict-md`.
+- **Skills.** `threadlight-qualify` 0.2.0 writes an `autopilot` block (assistive
+  vs background service vs autopilot, pending prerequisites, one Frontier seat
+  per instance, seat pricing not documented). `threadlight-design` 1.15.0
+  templates record the fields and the verdict block. `threadlight-deploy` 1.10.0
+  adds `scripts/autopilot_publish.py` (build and `--check` the publish request:
+  `publishAsAutopilot: true`, `publishScope: Tenant`, Learn's `appVersion` rule,
+  https URLs, no secrets) and `generate_only` writes `autopilot/` with a runbook
+  only on the opt-in, fails on a rejected request and removes its files when the
+  opt-in is withdrawn. New `_shared/foundry-autopilot.md` covers identity,
+  governance (consent governs the token, block asymmetry, retire vs delete),
+  human in the loop and reviewer evidence; `threadlight-govern` 2.2.1,
+  `threadlight-hitl-patterns` 1.2.1, `threadlight-safe-check` 1.4.2 and
+  `threadlight-production-ready` 0.17.1 point to it. `threadlight-auto` 1.4.3
+  routes "Foundry autopilot" to `threadlight-deploy`.
+- **Open runtime question.** Publishing a Threadlight MAF (Responses) or GHCP
+  (Invocations) hosted agent as an autopilot is not documented; the only
+  documented path is the official sample's native Activity container with
+  `digital_worker_type: m365`. The guidance says so and refuses Invocations.
+- **Scope.** Offline only: no Azure resource, publish call or tenant change.
+  Live publish, approval and hiring need a Frontier tenant and stay unverified.
+- **Guard.** `tests/blueprint/foundry-autopilot-opt-in.test.js`,
+  `skills/threadlight-deploy/tests/test_autopilot_publish.py`, qualify autopilot
+  tests and a routing probe for "Foundry autopilot blueprint".
+
 ### 2.83.0: dependency and official-skills refresh, governed runtime on MAF 1.22
 
 - **Why.** Pins had drifted far behind upstream (MAF core 1.14 vs 1.27,

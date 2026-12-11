@@ -66,7 +66,7 @@ _ensure_runtime_on_path()
 
 from cost_api import project_profile  # noqa: E402
 from pricing_client import PricingClient  # noqa: E402
-from agent_type_policy import fit_verdict, load_policy  # noqa: E402
+from agent_type_policy import autopilot_fit_verdict, fit_verdict, load_policy  # noqa: E402
 
 try:
     from model_catalog import load_model_catalog, ModelCatalogError
@@ -160,6 +160,9 @@ def _validate_profile(profile: Any) -> None:
     if profile.get("annual_transaction_volume", 0) <= 0:
         raise QualificationError("annual_transaction_volume must be > 0")
     harness_problems = _validate_harness(profile)
+    autopilot = profile.get("autopilot_fit")
+    if autopilot is not None and not isinstance(autopilot, dict):
+        harness_problems.append("autopilot_fit must be an object of fit answers")
     if harness_problems:
         raise QualificationError("; ".join(harness_problems))
 
@@ -521,6 +524,7 @@ def run_qualification(
         (r.get("monthly_cost_usd") for r in app_sizings[-1]["cost_manifest"]["resources"]
          if r.get("logical_name") == "aoai-chat"), None)
     harness = _harness_block(profile, derived["monthly_transactions"], production_llm)
+    autopilot = _autopilot_block(profile)
 
     normalized = _normalized_load_profile(profile, derived, derived["monthly_transactions"])
     status = "complete" if all(
@@ -539,6 +543,7 @@ def run_qualification(
         "load_profile": normalized,
         "sizings": app_sizings + [hub_sizing],
         "harness": harness,
+        "autopilot": autopilot,
         "assumptions": assumptions,
     }
 
@@ -652,6 +657,7 @@ def _render_sizing_md(manifest: dict[str, Any]) -> str:
             f"- Source: {sizing.get('source')} (`{sizing.get('checked_at')}`)",
         ]
     lines += _render_harness_md(manifest["harness"])
+    lines += _render_autopilot_md(manifest["autopilot"])
     lines += ["", "## Assumptions", "", "| Field | Value | Provenance | Basis |", "| --- | --- | --- | --- |"]
     for a in manifest["assumptions"]:
         lines.append(
@@ -675,6 +681,43 @@ def _render_harness_md(harness: dict[str, Any]) -> list[str]:
     recs = harness["recommendations"]
     lines += ["", f"- TPM: at least **{recs['min_tpm']:,}** ({recs['min_tpm_basis']}).",
               f"- Subagents: **{recs['subagents']}** unless needed ({recs['subagents_basis']})."]
+    return lines
+
+
+def _autopilot_block(profile: dict[str, Any]) -> dict[str, Any]:
+    """Foundry autopilot (preview) fit: assistive vs background service vs autopilot.
+
+    A fit verdict is never an opt-in (skills/_shared/foundry-only-agents.md item 2e).
+    Licensing is a per-instance seat, not a meter this tool prices.
+    """
+    answers = profile.get("autopilot_fit")
+    verdict = autopilot_fit_verdict(dict(answers) if isinstance(answers, dict) else None)
+    acts = verdict["verdict"] != "not-assessed" and answers.get("acts_as_itself_in_m365") is True
+    kind = ("not-assessed" if verdict["verdict"] == "not-assessed"
+            else "autopilot" if acts else "assistive-or-background-service")
+    return {
+        "kind": "foundry-autopilot",
+        "status": "preview",
+        "opt_in_required": "user (autopilot_publish: blueprint, foundry-only-agents.md item 2e)",
+        "agent_kind": kind,
+        **verdict,
+        "fit_answers": answers if isinstance(answers, dict) else {},
+        "licensing": ("documented: one Frontier seat per hired instance (25-seat preview subscription), plus at "
+                      "least one Microsoft 365 Copilot or Agent 365 licence in the tenant; seat pricing after the "
+                      "preview is not documented and is not priced here"),
+        "source": "https://learn.microsoft.com/azure/foundry/agents/how-to/agent-365",
+    }
+
+
+def _render_autopilot_md(block: dict[str, Any]) -> list[str]:
+    lines = ["", "## Foundry autopilot (preview)", "",
+             f"Fit verdict: **{block['verdict']}** (agent kind: {block['agent_kind']}, tenant-ready: "
+             f"{'yes' if block['publish_ready'] else 'no'}). A fit verdict is not an opt-in: an autopilot is "
+             "published only when the user asks for it (`autopilot_publish: blueprint`).", ""]
+    lines += [f"- {reason}" for reason in block["reasons"]]
+    lines += [f"- pending prerequisite: `{p}`" for p in block["pending_prerequisites"]]
+    lines += [f"- advisory: {note}" for note in block["advisories"]]
+    lines += [f"- licensing: {block['licensing']}"]
     return lines
 
 
@@ -705,6 +748,11 @@ def _render_discovery_md(profile: dict[str, Any], manifest: dict[str, Any]) -> s
         lines += ["## Foundry Copilot harness fit (preview, ask only if the customer raises it)", ""]
         lines += [f"- {q['question']} (`harness_fit.{q['field']}`)"
                   for q in load_policy()["agent_hosting"]["harness_fit_questions"]]
+        lines.append("")
+    if manifest["autopilot"]["verdict"] == "not-assessed":
+        lines += ["## Foundry autopilot fit (preview, ask only if the agent must act as itself in Microsoft 365)", ""]
+        lines += [f"- {q['question']} (`autopilot_fit.{q['field']}`)"
+                  for q in load_policy()["agent_hosting"]["autopilot_fit_questions"]]
         lines.append("")
     return "\n".join(lines)
 

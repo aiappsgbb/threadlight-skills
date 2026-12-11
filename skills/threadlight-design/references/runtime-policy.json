@@ -190,11 +190,195 @@
     ],
     "harness_regions_source": "https://learn.microsoft.com/azure/foundry/agents/concepts/limits-quotas-regions#microsoft-copilot-harness-preview",
     "harness_build_route": "Foundry prompt agent with harness.type microsoft_copilot_preview (https://learn.microsoft.com/azure/foundry/agents/how-to/use-tools-skills-copilot-harness)",
+    "autopilot_publish_values": [
+      "none",
+      "blueprint"
+    ],
+    "autopilot_publish_default": "none",
+    "autopilot_requires_agent_type": "hosted",
+    "autopilot_requires_explicit_opt_in": true,
+    "autopilot_opt_in_required_fields": [
+      "autopilot_opt_in_source",
+      "autopilot_opt_in_evidence",
+      "preview_acknowledged",
+      "autopilot_fit"
+    ],
+    "autopilot_opt_in_source_allowed": [
+      "user"
+    ],
+    "agent_may_select_autopilot_on_own_initiative": false,
+    "autopilot_unknown_fit_answer_disqualifies": true,
+    "autopilot_disqualifiers": [
+      {
+        "id": "not-acting-as-itself-in-m365",
+        "fit_field": "acts_as_itself_in_m365",
+        "disqualifies_unless": true,
+        "reason": "Only an agent that must act as itself in Microsoft 365 (in group settings, or with no signed-in user) needs an agent user account; otherwise an assistive agent (on behalf of a signed-in user) or a background service agent (app-only, no Microsoft 365 actions) fits without a Frontier seat."
+      },
+      {
+        "id": "pattern-unknown",
+        "fit_field": "pattern",
+        "allowed_values": [
+          "group",
+          "company-wide",
+          "personal"
+        ],
+        "reason": "The documented autopilot patterns are group, company-wide and personal; the pattern decides who hires instances and who manages them."
+      },
+      {
+        "id": "channel-path-not-documented",
+        "fit_field": "channel_path",
+        "allowed_values": [
+          "native-activity",
+          "responses-channel"
+        ],
+        "reason": "Microsoft 365 channel messages reach a hosted agent through native Activity (Microsoft 365 Agents SDK handlers) or Responses with channel translation; Invocations has no documented Teams or Microsoft 365 channel path."
+      },
+      {
+        "id": "m365-write-without-governed-seam",
+        "fit_field": "m365_write_seam",
+        "allowed_values": [
+          "none",
+          "governed-mcp"
+        ],
+        "reason": "An autopilot sends mail, posts and edits as itself; consequential Microsoft 365 writes go through a governed MCP tool with approval (threadlight-govern), not a direct call from agent code."
+      },
+      {
+        "id": "manager-not-named",
+        "fit_field": "manager_named",
+        "disqualifies_unless": true,
+        "reason": "Every autopilot instance has a manager who answers for it; without a named manager (or access manager) nobody onboards, observes or offboards the instance."
+      }
+    ],
+    "autopilot_prerequisites": [
+      {
+        "id": "frontier-enrolled",
+        "fit_field": "frontier_enrolled",
+        "required_value": true,
+        "reason": "The tenant is enrolled in the Frontier preview program."
+      },
+      {
+        "id": "agent365-terms-accepted",
+        "fit_field": "agent365_terms_accepted",
+        "required_value": true,
+        "reason": "The Microsoft Agent 365 terms of service were accepted after enrollment."
+      },
+      {
+        "id": "copilot-or-agent365-license",
+        "fit_field": "m365_copilot_or_agent365_license",
+        "required_value": true,
+        "reason": "The tenant has at least one Microsoft 365 Copilot license or one Microsoft Agent 365 license."
+      },
+      {
+        "id": "frontier-seat-available",
+        "fit_field": "frontier_seat_available",
+        "required_value": true,
+        "reason": "A Microsoft Agent 365 Frontier seat is free: each autopilot instance consumes one (25-seat preview subscription); without one, hiring fails after the build."
+      },
+      {
+        "id": "tenant-admin-approver",
+        "fit_field": "tenant_admin_approver",
+        "allowed_values": [
+          "global-administrator",
+          "ai-administrator"
+        ],
+        "reason": "A Global Administrator or AI Administrator approves the blueprint in the Microsoft 365 admin center; reader roles cannot."
+      }
+    ],
+    "autopilot_fit_questions": [
+      {
+        "field": "acts_as_itself_in_m365",
+        "question": "Must the agent act as itself in Microsoft 365 (its own mail, calendar, Teams presence), in group settings or with no signed-in user?",
+        "disqualifier": "not-acting-as-itself-in-m365"
+      },
+      {
+        "field": "pattern",
+        "question": "Which autopilot pattern: group, company-wide or personal?",
+        "disqualifier": "pattern-unknown"
+      },
+      {
+        "field": "channel_path",
+        "question": "How do Microsoft 365 messages reach the hosted agent: native-activity, responses-channel or invocations?",
+        "disqualifier": "channel-path-not-documented",
+        "advisory_when": "responses-channel",
+        "advisory": "autopilot publishing of a Responses-protocol hosted agent is not documented (non documentato); the only documented end-to-end path is the official sample's native Activity container: verify in a Frontier tenant before relying on it"
+      },
+      {
+        "field": "m365_write_seam",
+        "question": "Are consequential Microsoft 365 writes needed, and through which seam (none, governed-mcp)?",
+        "disqualifier": "m365-write-without-governed-seam"
+      },
+      {
+        "field": "manager_named",
+        "question": "Is a manager (or access manager) named for each instance?",
+        "disqualifier": "manager-not-named"
+      },
+      {
+        "field": "frontier_enrolled",
+        "question": "Is the tenant enrolled in the Frontier preview program?",
+        "prerequisite": "frontier-enrolled"
+      },
+      {
+        "field": "agent365_terms_accepted",
+        "question": "Were the Microsoft Agent 365 terms accepted?",
+        "prerequisite": "agent365-terms-accepted"
+      },
+      {
+        "field": "m365_copilot_or_agent365_license",
+        "question": "Does the tenant hold a Microsoft 365 Copilot or Agent 365 license?",
+        "prerequisite": "copilot-or-agent365-license"
+      },
+      {
+        "field": "frontier_seat_available",
+        "question": "Is a Frontier seat free for each planned instance?",
+        "prerequisite": "frontier-seat-available"
+      },
+      {
+        "field": "tenant_admin_approver",
+        "question": "Who approves the blueprint: global-administrator or ai-administrator?",
+        "prerequisite": "tenant-admin-approver"
+      }
+    ],
+    "autopilot_publish_api": {
+      "method": "POST",
+      "path": "{project_endpoint}/agents/{agent_name}/microsoft365/publish",
+      "api_version": "2025-11-15-preview",
+      "token_audience": "https://ai.azure.com",
+      "required_body": {
+        "publishAsAutopilot": true,
+        "publishScope": "Tenant"
+      },
+      "display_fields": [
+        "agentDisplayName",
+        "appVersion",
+        "canRespondWithoutMention",
+        "shortDescription",
+        "fullDescription",
+        "developerName",
+        "developerWebsiteUrl",
+        "privacyUrl",
+        "termsOfUseUrl"
+      ],
+      "create_version": {
+        "digital_worker_type": "m365"
+      }
+    },
+    "autopilot_sources": [
+      "https://learn.microsoft.com/azure/foundry/agents/concepts/autopilot-overview",
+      "https://learn.microsoft.com/azure/foundry/agents/how-to/agent-365",
+      "https://learn.microsoft.com/azure/foundry/agents/concepts/autopilot-lifecycle",
+      "https://learn.microsoft.com/azure/foundry/agents/concepts/agent-365-integration",
+      "https://learn.microsoft.com/azure/foundry/agents/concepts/native-activity-adapter",
+      "https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agent-token-service#blueprint-exchange-for-autopilot-agents",
+      "https://learn.microsoft.com/javascript/api/@azure/ai-projects/agentscreateversionoptionalparams"
+    ],
+    "autopilot_build_route": "threadlight-deploy: scripts/autopilot_publish.py (offline publish request and check) and references/autopilot-blueprint.md; publishing needs a Frontier tenant and Microsoft 365 admin approval",
     "refusal_route": "hosted",
     "prohibited": [
       "voice-agents-without-explicit-opt-in",
       "app-code-voice-live-calls",
       "harness-without-explicit-opt-in",
+      "autopilot-without-explicit-opt-in",
       "preview-only-capabilities",
       "app-code-agent-loop"
     ],
