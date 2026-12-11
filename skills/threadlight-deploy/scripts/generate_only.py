@@ -81,6 +81,14 @@ MIN_MODEL_CAPACITY = 300
 # SPEC section 11c modules that the pilot infra/main.bicep provisions (plus the
 # always-created Foundry account/project, ACR and UAMI).
 PILOT_MODULES = {"aca-mcp", "app-insights"}
+# SPEC § 11c selector whose knowledge base the official `foundry-iq` skill owns;
+# generate_only ships scripts/foundry_iq_setup.py for it.
+FOUNDRY_IQ_MODULE = "foundry-iq-index"
+# threadlight-workspace-ui runnable `chat` shape, copied only for a SPEC § 8 web channel (D3).
+CHAT_SHAPE = DEPLOY.parent / "threadlight-workspace-ui" / "references" / "shapes" / "chat"
+CHAT_FILES = ("app.py", "static/index.html", "static/app.js", "static/app.css", "requirements.txt",
+              "requirements.lock", "Dockerfile")
+WEB_CHANNEL = re.compile(r"\b(web|browser|website|web ?app|webapp|web ?page|workspace)\b", re.I)
 # Distribution -> import names where they differ (conservative; anything not
 # listed imports under its normalized distribution name).
 DIST_IMPORTS = {
@@ -705,6 +713,46 @@ def selected_modules(spec: str) -> list[str]:
     return chosen
 
 
+DEPLOYMENT_TARGETS = ("demo-sandbox", "customer-pilot", "production-bound")
+# Modules whose content grounds answers: the model guardrail turns document attack detection on.
+GROUNDING_MODULES = {"ai-search", FOUNDRY_IQ_MODULE}
+TEMPLATE_INCIDENT_OWNER = "oncall@customer.com"
+
+
+def full_mode(spec: str) -> bool:
+    """SPEC § 11f filled in (threadlight-design Full mode): a concrete ``deployment_target``."""
+    m = re.search(r"^#{2,3}\s+11f\b[^\n]*\n(.*?)(?=^#{1,2}\s|\Z)", spec, re.M | re.S)
+    target = re.search(r"^\s*deployment_target:[ \t]*([^\n#]*)", m.group(1), re.M) if m else None
+    return bool(target) and target.group(1).strip().strip("`'\"") in DEPLOYMENT_TARGETS
+
+
+def incident_owner(spec: str) -> str | None:
+    """SPEC § 12 ``incident_owner`` when it is a real mailbox (never TBD, empty or the template example)."""
+    m = re.search(r"^\s*[-*]?\s*\*{0,2}incident_owner\*{0,2}\s*:[ \t]*(.*)$", spec, re.M)
+    value = m.group(1).split(" #", 1)[0].strip().strip("`'\"") if m else ""
+    if not re.fullmatch(r"[^@\s<>`|]+@[^@\s<>`|]+\.[A-Za-z]{2,}", value) or value.lower() == TEMPLATE_INCIDENT_OWNER:
+        return None
+    return value
+
+
+def web_channel(spec: str) -> str | None:
+    """The first SPEC § 8 ``Channel`` naming a web surface, unless § 8b sets the workspace shape to none.
+
+    Voice, Teams/Microsoft 365, email and API-only channels return None: the
+    workspace is generated only for a declared web channel, never by default.
+    """
+    m = re.search(r"^#{2,3}\s+8\.[^\n]*\n(.*?)(?=^#{1,2}\s|\Z)", spec, re.M | re.S)
+    if not m:
+        return None
+    shape = re.search(r"^\s*[-*]\s*\*{0,2}Workspace shape\*{0,2}\s*:\s*`?([\w-]+)", spec, re.M)
+    if shape and shape.group(1).lower() == "none":
+        return None
+    for value in re.findall(r"^\s*[-*]\s*\*{0,2}Channel\*{0,2}\s*:\s*(.+)$", m.group(1), re.M):
+        if WEB_CHANNEL.search(value):
+            return value.strip()
+    return None
+
+
 def _is_type_checking(test: ast.expr) -> bool:
     return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
         isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
@@ -924,9 +972,17 @@ _PRIVATE_POSTPROVISION = ("      run: sh hooks/postprovision.sh\n",
                           "      run: sh hooks/postprovision.sh && sh hooks/acr-connection.sh\n")
 
 
+_WORKSPACE_SERVICE = (
+    "  # Chat workspace (threadlight-workspace-ui `chat` shape): SPEC § 8 declares a web channel.\n"
+    "  workspace:\n    host: containerapp\n    resourceName: ${WORKSPACE_CONTAINER_APP_NAME}\n"
+    "    project: .\n    language: docker\n    docker:\n      path: src/workspace/Dockerfile\n"
+    "      context: .\n      remoteBuild: true\n\n"
+)
+
+
 def render_azure_yaml(project: str, agent: str, description: str, voice: dict[str, str] | None = None,
                       builtin_tools: str | None = None, profile: str = "fast-poc",
-                      governed_tools: str | None = None) -> str:
+                      governed_tools: str | None = None, workspace: bool = False) -> str:
     text = (PILOT / "azure.yaml").read_text(encoding="utf-8")
     body = text[text.index("name: __PROJECT_NAME__"):]
     header = (
@@ -965,6 +1021,11 @@ def render_azure_yaml(project: str, agent: str, description: str, voice: dict[st
                 raise WorkspaceError("pilot azure.yaml changed shape; cannot apply the private profile")
             body = body.replace(old, new)
         body = body.replace("\n" + _PRIVATE_HOOKS[0], "\n" + _PRIVATE_HOOKS[1], 1)
+    if workspace:
+        anchor = "\n  __AGENT_NAME__:\n    host: azure.ai.agent\n"
+        if body.count(anchor) != 1:
+            raise WorkspaceError("pilot azure.yaml changed shape; cannot add the chat workspace")
+        body = body.replace(anchor, "\n" + _WORKSPACE_SERVICE + anchor[1:])
     desc = json.dumps(description or f"{agent} Foundry hosted agent")
     return header + (
         body.replace("__PROJECT_NAME__", project)
@@ -1023,9 +1084,9 @@ def _private_data_row(modules: list[str]) -> str:
     if not modules:
         return ""
     return (f"| SPEC § 11c {', '.join(f'`{m}`' for m in modules)} | provisioned privately | Created with public "
-            "network access disabled, a private endpoint and DNS, read access for the project identity. Wiring the "
-            "Foundry IQ knowledge base and loading data stay with `threadlight-ground`; until then knowledge tools "
-            "use the local stand-in. |\n")
+            "network access disabled, a private endpoint and DNS, read access for the project identity. The "
+            "Foundry IQ knowledge base and its data are owned by the official `foundry-iq` skill; until it is "
+            "built and bound, knowledge tools use the local stand-in. |\n")
 
 
 def _unprovisioned_rows(unprovisioned: list[str], standins: list[str]) -> str:
@@ -1035,11 +1096,78 @@ def _unprovisioned_rows(unprovisioned: list[str], standins: list[str]) -> str:
     return (
         f"| SPEC § 11c modules {', '.join(f'`{m}`' for m in unprovisioned)} | not provisioned | "
         "Selected in SPEC § 11c, but generate-only uses the pilot `infra/main.bicep`, which does not "
-        "create them. Provision them and the knowledge base with `threadlight-ground` (Foundry IQ) or "
-        "`threadlight-production-ready` after `azd up`. Until then the knowledge tool(s) "
+        "create them. Provision them after `azd up`; the knowledge base is owned by the official `foundry-iq` "
+        "skill. Until then the knowledge tool(s) "
         f"{tools} answer from a read-only local stand-in over `specs/knowledge/` served by the MCP "
         "server, which is not Foundry IQ evidence. |\n"
     )
+
+
+def _workspace_bicep(agent: str, private: bool) -> str:
+    """Module call appended to the generated infra/main.bicep (the pilot template stays unchanged)."""
+    allowed = "''" if private else "workspaceAllowedCidrs"
+    cidrs = ("" if private else
+             "@description('Comma-separated IPv4 CIDRs allowed to reach the chat workspace. Empty: not reachable "
+             "from outside the Container Apps environment.')\nparam workspaceAllowedCidrs string = ''\n\n")
+    return (f"\n// --- {MARKER}: chat workspace (SPEC § 8 web channel, threadlight-workspace-ui `chat`) ---\n"
+            f"{cidrs}module workspace 'modules/workspace.bicep' = {{\n"
+            "  name: 'workspace-${token}'\n  params: {\n    token: token\n    location: cae.location\n"
+            "    tags: allTags\n    environmentId: cae.id\n"
+            f"    workloadProfileName: '{'Consumption' if private else ''}'\n"
+            f"    internalEnvironment: {'true' if private else 'false'}\n"
+            f"    allowedCidrs: {allowed}\n"
+            "    acrName: acr.name\n    accountName: account.name\n    projectName: project.name\n"
+            f"    projectEndpoint: projectEndpoint\n    agentName: '{agent}'\n  }}\n"
+            + ("  dependsOn: [ acrPe ]\n" if private else "")
+            + "}\n\noutput WORKSPACE_FQDN string = workspace.outputs.fqdn\n"
+            "output WORKSPACE_CONTAINER_APP_NAME string = workspace.outputs.name\n")
+
+
+def _workspace_outputs(agent: str, description: str, scenarios_: list[dict[str, Any]], private: bool) -> dict[str, str]:
+    out = {f"src/workspace/{rel}": (CHAT_SHAPE / rel).read_text(encoding="utf-8") for rel in CHAT_FILES}
+    out["infra/modules/workspace.bicep"] = (CHAT_SHAPE / "workspace.bicep").read_text(encoding="utf-8")
+    config = json.loads((CHAT_SHAPE / "static" / "config.json").read_text(encoding="utf-8"))
+    config.update({
+        "title": agent.replace("-", " ").capitalize(),
+        "badge": "Private pilot" if private else "Pilot",
+        "description": description or config["description"],
+        "starters": [str(s["query"]) for s in scenarios_ if s.get("query")][:3],
+    })
+    out["src/workspace/static/config.json"] = json.dumps(config, indent=2) + "\n"
+    out["src/workspace/README.md"] = (
+        f"# Chat workspace\n\n<!-- {MARKER} -->\n\nCopied from the threadlight-workspace-ui `chat` runnable "
+        "reference because SPEC § 8 declares a web channel. A thin FastAPI proxy to the hosted agent plus a static "
+        "chat page; no agent loop runs here. Contract and reachability: the shape's README in threadlight-workspace-ui "
+        "(`references/shapes/chat/README.md`).\n")
+    return out
+
+
+def _workspace_row(channel: str, private: bool) -> str:
+    reach = ("internal Container Apps environment: reachable only from the VNet; check it with "
+             "`python scripts/private/vnet_run.py run 'curl -fsS \"https://$(azd env get-value WORKSPACE_FQDN)/health\"'`"
+             if private else
+             "the page has no sign-in, so its ingress is open only to `THREADLIGHT_WORKSPACE_ALLOWED_CIDRS` "
+             "(`azd env set THREADLIGHT_WORKSPACE_ALLOWED_CIDRS \"<your public IP>/32\"` before `azd provision`; "
+             "empty: not reachable from outside the environment). Add Container Apps authentication before "
+             "sharing it more widely")
+    return (f"| Chat workspace (SPEC § 8 channel: {channel.replace('|', '/')}) | generated, not deployed | "
+            "`src/workspace/` (threadlight-workspace-ui `chat`: FastAPI proxy to the hosted agent, static page, "
+            "hashed lock with `aiohttp`) and `infra/modules/workspace.bicep` (own identity: AcrPull, Foundry User "
+            f"on the project). `azd up` deploys it; {reach}. |\n")
+
+
+def _foundry_iq_row(project: str, private: bool, standins: list[str]) -> str:
+    """The deferred step that builds the Foundry IQ knowledge base with the generated setup script."""
+    command = ('`python scripts/private/vnet_run.py run "python3 scripts/foundry_iq_setup.py"` (inside the VNet; '
+               "the endpoint comes from the azd output `AZURE_AI_SEARCH_ENDPOINT`)" if private else
+               "`python scripts/foundry_iq_setup.py --search-endpoint https://<service>.search.windows.net`")
+    tools = ", ".join(f"`{n}`" for n in standins) or "the knowledge tools"
+    return (f"| Foundry IQ knowledge base (`{FOUNDRY_IQ_MODULE}`) | deferred | Owner: the official `foundry-iq` "
+            "skill. With the Azure AI Search service in place (Search Service Contributor and Search Index Data "
+            f"Contributor for you), run {command}. It creates `{project}-index` from `specs/knowledge/*.md`, the "
+            f"knowledge source `{project}-ks` and the knowledge base `{project}-kb` (REST `2026-10-01`, Microsoft "
+            "Entra auth, no keys) and runs retrieve probes; `--dry-run` prints the requests offline. Then bind "
+            f"{tools} to `{project}-kb` with `foundry-iq`; until then they answer from the local stand-in. |\n")
 
 
 def _model_row(model: tuple[str, str] | None) -> str:
@@ -1175,11 +1303,52 @@ python <threadlight-skills>/skills/threadlight-safe-check/scripts/safe_check.py 
 With `networking: private` in `specs/deployment-posture.md` it fails on any
 resource with `publicNetworkAccess` enabled, a missing or unapproved private
 endpoint, an unlinked private DNS zone or an external Container Apps environment.
+A private web or Teams channel does not resolve from the laptop: safe-check records
+it as `not_reachable_from_here` (not verified, not a gap). Check it from the host,
+for example `python scripts/private/vnet_run.py run 'curl -fsS "https://$(azd env get-value WORKSPACE_FQDN)/health"'`
+when a chat workspace was generated.
 
 **Not covered here:** hosted-agent egress goes out through the NAT gateway
 without an allow-list (add Azure Firewall with the documented endpoints for
 production); budgets, Defender, DR and replicas keep pilot values.
 """
+
+
+def _workspace_deploy_md(channel: str, private: bool) -> str:
+    if private:
+        reach = """It runs on the internal Container Apps environment, so it is reachable only
+from the VNet (for example through the operator host or a peered network). After
+`azd deploy`, check it from the host:
+
+```sh
+python scripts/private/vnet_run.py run 'curl -fsS "https://$(azd env get-value WORKSPACE_FQDN)/health"'
+```
+"""
+    else:
+        reach = """The page has no sign-in, so its ingress is open only to the CIDRs you allow
+([IP ingress restrictions](https://learn.microsoft.com/azure/container-apps/ip-restrictions));
+empty means not reachable from outside the Container Apps environment:
+
+```sh
+azd env set THREADLIGHT_WORKSPACE_ALLOWED_CIDRS "<your public IP>/32"
+azd provision
+azd env get-value WORKSPACE_FQDN     # open https://<fqdn>/
+```
+
+Add Container Apps authentication before sharing it more widely.
+"""
+    return f"""
+## Chat workspace
+
+SPEC § 8 declares a web channel ({channel}), so `src/workspace/` holds the
+threadlight-workspace-ui `chat` shape: a static chat page and a thin FastAPI proxy
+that calls the hosted agent with the workspace's own managed identity (Foundry
+User on the project, AcrPull on the registry). No agent loop runs there. `azd up`
+provisions and deploys it with the rest; after a change, `azd deploy workspace`
+deploys only the workspace (the agent grant in `hooks/postdeploy.sh` is then
+skipped).
+
+{reach}"""
 
 
 def _voice_deploy_md(agent: str, voice: dict[str, str]) -> str:
@@ -1245,7 +1414,8 @@ script: `docs/WORKSHOP-1H-QUICKSTART.md` § 6.6b.
 def render_deploy_md(project: str, agent: str, plan: list[dict[str, Any]], unprovisioned: list[str] | None = None,
                      adopted: bool = False, governance: dict[str, Any] | None = None,
                      recommend_only: bool = False, voice: dict[str, str] | None = None,
-                     gateway_write: str | None = None, private_gateway: str | None = None) -> str:
+                     gateway_write: str | None = None, private_gateway: str | None = None,
+                     workspace_channel: str | None = None) -> str:
     tool_list = ", ".join(f"`{t['name']}`" for t in plan)
     notes = ""
     if gateway_write:
@@ -1276,8 +1446,10 @@ def render_deploy_md(project: str, agent: str, plan: list[dict[str, Any]], unpro
         notes += ("\n**Not provisioned here.** SPEC § 11c selects "
                   + ", ".join(f"`{m}`" for m in unprovisioned)
                   + ", which `infra/main.bicep` does not create. Knowledge tools answer from a local stand-in "
-                  "over `specs/knowledge/` until `threadlight-ground` provisions the knowledge base. See "
-                  "`specs/deferred-steps.md`.\n")
+                  "over `specs/knowledge/` until the knowledge base exists; its owner is the official "
+                  "`foundry-iq` skill"
+                  + (" (`scripts/foundry_iq_setup.py` builds it)" if FOUNDRY_IQ_MODULE in unprovisioned else "")
+                  + ". See `specs/deferred-steps.md`.\n")
     return f"""# Deploy {project}
 
 <!-- {MARKER} -->
@@ -1318,6 +1490,25 @@ azd up
 Images build remotely in ACR (`remoteBuild: true`), so no local Docker daemon or
 registry login is required.
 
+## Before each live demo: warm the MCP server
+
+The MCP Container App scales to zero when idle (`MCP_MIN_REPLICAS=0`, no
+always-on cost). A cold start is not just a slower first answer: a turn whose
+tool call arrives while the replica is still starting gets an error answer (the
+agent's "source unavailable" fallback). Observed in a pilot: the replica was ready
+47 s after the 76 s turn had already ended. Keep one replica warm for the demo
+window ([cold start](https://learn.microsoft.com/azure/container-apps/cold-start)),
+then scale back to zero:
+
+```sh
+azd env set MCP_MIN_REPLICAS 1 && azd provision   # before the demo
+azd ai agent invoke {agent} "<a killer prompt>"   # expect a cited answer, not the fallback
+azd env set MCP_MIN_REPLICAS 0 && azd provision   # after the demo
+```
+
+With `--profile private`, run `azd provision` from the laptop and the invoke
+through `scripts/private/vnet_run.py run`.
+
 ## Record deploy evidence
 
 ```sh
@@ -1351,7 +1542,8 @@ python <threadlight-skills>/skills/_shared/foundry_package.py --workspace .
 
 Exit 3 (`INCOMPLETE`) is expected until the agent id, trace id and a passing
 eval run are recorded.
-""" + (_private_deploy_md(project, agent, private_gateway) if private_gateway else "") + (
+""" + (_workspace_deploy_md(workspace_channel, private_gateway is not None) if workspace_channel else "") + (
+        _private_deploy_md(project, agent, private_gateway) if private_gateway else "") + (
         _voice_deploy_md(agent, voice) if voice else "") + (
         _voice_governed_md(agent, gateway_write) if voice and gateway_write else "")
 
@@ -1795,12 +1987,27 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
                       + (_RECOMMEND_ONLY_ROW if recommends_only else "")
                       + (_AUTOPILOT_ROW if autopilot_on else "")
                       + (_governed_write_row(gateway_write) if gateway_write else ""))
+    foundry_iq = FOUNDRY_IQ_MODULE in selected
+    channel = None if harness else web_channel(spec)
+    workspace_dir = project_dir / "src" / "workspace"
+    own_workspace = workspace_dir.is_dir() and any(workspace_dir.iterdir()) and MARKER not in (
+        (workspace_dir / "README.md").read_text(encoding="utf-8", errors="replace")
+        if (workspace_dir / "README.md").is_file() else "")
+    workspace = bool(channel) and not own_workspace
+    if channel and own_workspace:
+        deferred_extra += (f"| Chat workspace (SPEC § 8 channel: {channel.replace('|', '/')}) | kept unchanged | "
+                           "`src/workspace/` exists and was not generated here, so generate-only did not copy the "
+                           "threadlight-workspace-ui `chat` shape or wire it in `azure.yaml`/`infra`. |\n")
+    elif workspace:
+        deferred_extra += _workspace_row(channel, private)
+    if foundry_iq:
+        deferred_extra += _foundry_iq_row(project, private, [t["name"] for t in standins])
     if implicit_knowledge:
         deferred_extra += (f"| Knowledge search `{KNOWLEDGE_TOOL}` | local stand-in | SPEC § 6 declares no "
                            "knowledge tool, but `specs/knowledge/*.md` exists: the MCP server exposes the "
                            f"read-only `{KNOWLEDGE_TOOL}` over it so the agent can cite policy clauses. Provision "
-                           "Foundry IQ with `threadlight-ground` and bind the knowledge base; this stand-in is "
-                           "not Foundry IQ evidence. |\n")
+                           "Foundry IQ with the official `foundry-iq` skill and bind the knowledge base; this "
+                           "stand-in is not Foundry IQ evidence. |\n")
     if standins and not has_corpus:
         deferred_extra += ("| Knowledge corpus | missing | SPEC § 6 knowledge tool(s) "
                            + ", ".join(f"`{t['name']}`" for t in standins)
@@ -1814,6 +2021,23 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
             params["parameters"][PRIVATE_DATA_MODULES[module]] = {"value": True}
         deferred_extra += _PRIVATE_ROW + _private_data_row(private_data)
     params["parameters"]["modelCapacity"] = {"value": f"${{AZURE_AI_MODEL_CAPACITY={capacity}}}"}
+    # Parameters of the pilot templates (lot L4): Full-mode ops alerts to the SPEC § 12 incident
+    # owner, and document attack detection on the model guardrail for grounded pilots.
+    if full_mode(spec):
+        params["parameters"]["enableOpsAlerts"] = {"value": "${THREADLIGHT_OPS_ALERTS=true}"}
+        owner = incident_owner(spec)
+        if owner:
+            params["parameters"]["alertEmail"] = {"value": f"${{THREADLIGHT_ALERT_EMAIL={owner}}}"}
+        else:
+            deferred_extra += ("| Ops alerts mailbox | missing | Full mode turns the ops alerts on, but SPEC § 12 "
+                               "`incident_owner` is not a mailbox (TBD, empty or the template example). Set the "
+                               "on-call mailbox in SPEC § 12, or `azd env set THREADLIGHT_ALERT_EMAIL <mailbox>` "
+                               "before `azd provision`. |\n")
+    if GROUNDING_MODULES & set(selected):
+        params["parameters"]["enableDocumentAttackDetection"] = {
+            "value": "${THREADLIGHT_DOCUMENT_ATTACK_DETECTION=true}"}
+    if workspace and not private:
+        params["parameters"]["workspaceAllowedCidrs"] = {"value": "${THREADLIGHT_WORKSPACE_ALLOWED_CIDRS=}"}
     if "strategy" in model_config:
         params["parameters"]["modelStrategy"] = {
             "value": f"${{AZURE_AI_MODEL_STRATEGY={model_config['strategy']}}}"}
@@ -1842,7 +2066,8 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
             "no agent invocation, App Insights trace or Foundry eval run recorded",
             "deferred: T-0, Phase 3.5, Phase 6.5 Azure steps, Phase 7 Citadel (see specs/deferred-steps.md)",
             *([f"not provisioned: SPEC 11c modules {', '.join(unprovisioned)} (knowledge tools use a local "
-               "stand-in over specs/knowledge until threadlight-ground runs)"] if unprovisioned else []),
+               "stand-in over specs/knowledge until the foundry-iq skill provisions and binds the knowledge "
+               "base)"] if unprovisioned else []),
             *(["governance selected but not packaged: SPEC 11a bindings are not enforced until the "
                "threadlight-govern package exists (safe-check reports a governance gap)"]
               if governance and governance["status"] == "selected" else []),
@@ -1869,7 +2094,7 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
 
     text_outputs: dict[str, str] = {
         "azure.yaml": render_azure_yaml(project, agent, description, voice, builtin_tools, profile,
-                                        governed_tools=gateway_write),
+                                        governed_tools=gateway_write, workspace=workspace),
         ".dockerignore": render_dockerignore(bool(standins) and has_corpus),
         "hooks/postdeploy.sh": (PILOT / "hooks" / "postdeploy.sh").read_text(encoding="utf-8"),
         "hooks/postprovision.sh": (PILOT / "hooks" / "postprovision.sh").read_text(encoding="utf-8"),
@@ -1900,10 +2125,16 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         "DEPLOY.md": render_deploy_md(project, agent, served, unprovisioned, adopted=bool(adoption),
                                       recommend_only=recommends_only,
                                       governance=governance, voice=voice, gateway_write=gateway_write,
-                                      private_gateway=gateway if private else None),
+                                      private_gateway=gateway if private else None,
+                                      workspace_channel=channel if workspace else None),
     }
     if private:
         text_outputs.update(_private_outputs())
+    if workspace:
+        text_outputs.update(_workspace_outputs(agent, description, scen, private))
+    if foundry_iq:
+        text_outputs["scripts/foundry_iq_setup.py"] = (GEN / "templates" / "foundry_iq_setup.py.tmpl").read_text(
+            encoding="utf-8").replace("__PROJECT_NAME__", project)
     if harness:
         text_outputs.update(_harness_outputs(project, agent, description, instructions, skills, served, harness,
                                              params, postdeploy, cfg, spec))
@@ -1924,6 +2155,8 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
     hooks_text = text_outputs["hooks/postdeploy.sh"]
     text_outputs["hooks/postdeploy.sh"] = hooks_text.replace("__AGENT_NAME__", agent)
     binary_outputs = {"infra/main.bicep": (infra_src / "main.bicep").read_bytes()}
+    if workspace:
+        binary_outputs["infra/main.bicep"] += _workspace_bicep(agent, private).encode("utf-8")
     if harness:
         binary_outputs = {}
     stale_private = [] if private else [rel for rel in _private_outputs()

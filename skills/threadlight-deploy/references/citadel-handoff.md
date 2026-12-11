@@ -52,12 +52,22 @@ named generically because some customers run other hub products):
    - hub_endpoint
    - access_contracts list
    - the agent's UAMI principal (so APIM can grant it product subscription)
-3. threadlight-citadel-spoke produces:
-   - APIM connection in the Foundry project pointing to hub gateway
-     (use Option B — Foundry Connection — NOT Option A; Option A breaks
-     the keyless-by-mandate posture for threadlight pilots)
+3. threadlight-citadel-spoke produces the model route that SPEC § 11b
+   `governance_hub.copilot_sdk_model_route` records (Option A, Key Vault
+   secret pull, is never used: it breaks the keyless-by-mandate posture):
+   - framework is NOT the Copilot SDK (MAF hosted agent): APIM connection in
+     the Foundry project pointing to the hub gateway (Option B — Foundry
+     Connection)
+   - Copilot SDK + `switch-to-maf`: Option B on the MAF runtime, after
+     `specs/foundation.md` moves to MAF (the GHCP runtime calls its model
+     endpoint directly and never resolves `connectionName/model`)
+   - Copilot SDK + `declared-alternative-route`: the route in
+     `copilot_sdk_alternative_route` (unproven, "da provare")
+   - Copilot SDK + route missing (or not `copilot_sdk_route_source: user`):
+     STOP. Do not onboard and do not pick a route here; send the decision
+     back to threadlight-design's Citadel model-path gate
    - Key Vault references replacing direct AOAI keys
-   - Updated agent.yaml with `MODEL_DEPLOYMENT_NAME = connectionName/deploymentName`
+   - Option B only: updated agent.yaml with `MODEL_DEPLOYMENT_NAME = connectionName/deploymentName`
    - JWT validation policy on the agent endpoint
    - Validation notebook to prove end-to-end works
 4. Redeploy agent (azd deploy <service>) to pick up the new MODEL_DEPLOYMENT_NAME

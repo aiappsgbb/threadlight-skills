@@ -14,6 +14,7 @@ import importlib.util
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -261,12 +262,47 @@ def test_selected_but_unprovisioned_modules_are_flagged(adopted: Path):
     for module in ("ai-search", "storage-blob", "foundry-iq-index"):
         assert module in deferred, module
         assert module in deploy_md, module
-    assert "threadlight-ground" in deferred
     assert "return_policy_search" in deferred and "stand-in" in deferred
     gaps = " ".join(json.loads((adopted / "tests" / "postdeploy-manifest.json").read_text())["gaps"])
     assert "foundry-iq-index" in gaps
     bicep = (adopted / "infra" / "main.bicep").read_text()
     assert "Microsoft.Search/searchServices" not in bicep
+
+
+def test_knowledge_base_owner_is_foundry_iq_with_a_generated_setup_script(adopted: Path, tmp_path: Path):
+    # Gap review A2 (2026-12): the note said threadlight-ground would provision the knowledge
+    # base, but the owner is the official foundry-iq skill (SKILL.md "Default for every process");
+    # both test arms then wrote the index, knowledge source and knowledge base by hand.
+    deferred = (adopted / "specs" / "deferred-steps.md").read_text()
+    deploy_md = (adopted / "DEPLOY.md").read_text()
+    gaps = " ".join(json.loads((adopted / "tests" / "postdeploy-manifest.json").read_text())["gaps"])
+    for text in (deferred, deploy_md, gaps):
+        assert "foundry-iq" in text and "threadlight-ground provisions" not in text
+        assert "until `threadlight-ground`" not in text and "until threadlight-ground" not in text
+    assert "python scripts/foundry_iq_setup.py --search-endpoint" in deferred
+    script = adopted / "scripts" / "foundry_iq_setup.py"
+    text = script.read_text()
+    assert 'API_VERSION = "2026-10-01"' in text and "https://search.azure.com" in text
+    assert "api-key" not in text.lower() and not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-", text)
+    out = tmp_path / "plan.json"
+    done = subprocess.run([sys.executable, str(script), "--dry-run", "--out", str(out)], cwd=adopted,
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    plan = json.loads(out.read_text())
+    names = {step["name"] for step in plan["steps"]}
+    assert {"index", "upload", "knowledge_source", "knowledge_base"} <= names
+    upload = next(s for s in plan["steps"] if s["name"] == "upload")["body"]["value"]
+    assert {d["clause_id"] for d in upload} >= {"RP-2.1", "RP-3.1"}
+    kb = next(s for s in plan["steps"] if s["name"] == "knowledge_base")
+    assert kb["body"]["retrievalReasoningEffort"] == {"kind": "minimal"} and "/knowledgebases('" in kb["url"]
+    assert plan["probes"] and all(p["body"]["intents"][0]["type"] == "semantic" for p in plan["probes"])
+
+
+def test_no_foundry_iq_setup_script_without_the_selector(tmp_path: Path):
+    project = tmp_path / "order-returns"
+    shutil.copytree(ORDER_RETURNS, project)
+    assert _run([str(GENERATOR), "--project", str(project)], tmp_path).returncode == 0
+    assert not (project / "scripts" / "foundry_iq_setup.py").exists()
 
 
 def test_no_unprovisioned_flag_when_spec_selects_none(tmp_path: Path):

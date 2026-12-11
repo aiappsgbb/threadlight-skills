@@ -15,8 +15,10 @@ table, that index and the files on disk in agreement.
 | `console` | not shipped — generate from spec | — | Live event stream + action toolbar |
 | `kanban` | not shipped — generate from spec | — | Stage-based flow; panels in the card drawer |
 | `map` | not shipped — generate from spec | — | Geographic; panels in the click-through drawer |
-| `chat` | not shipped — generate from spec | — | Conversational; backend pattern in the parent SKILL.md |
+| `chat` | runnable reference (FastAPI proxy + static UI) | `references/shapes/chat/` | Conversational: proxy to the hosted agent, static page, hashed lock incl. `aiohttp`; generate-only ships it only for a SPEC § 8 web channel. No HITL panels (use `case-list` for approval gates) |
 
 A shape becomes a runnable reference only when its folder contains a working
 `index.html`, every asset it references, a `README.md` and the HITL panels,
-and it is added to the SKILL.md index in the same change.
+and it is added to the SKILL.md index in the same change. `chat` is the one
+exception to the panels: a conversational page with no case queue, served by
+its proxy (`static/index.html`).

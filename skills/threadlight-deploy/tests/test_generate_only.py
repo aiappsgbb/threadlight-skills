@@ -776,3 +776,62 @@ def test_sdk_line_v1_escape_hatch_keeps_github_copilot_sdk_1(tmp_path: Path):
     assert (agent / "Dockerfile").read_text() == (v1 / "Dockerfile").read_text()
     bad = _run([str(GENERATOR), "--project", str(project), "--force", "--sdk-line", "v3"], tmp_path)
     assert bad.returncode == 2 and "--sdk-line" in bad.stderr
+
+
+def test_deploy_md_warms_the_mcp_server_before_each_demo(generated: Path):
+    # Gap review A11 (2026-12): with MCP_MIN_REPLICAS=0 the first turn after idle answered
+    # the "source unavailable" fallback (replica ready 47 s after the turn ended), not a slow answer.
+    deploy = (generated / "DEPLOY.md").read_text()
+    warm = deploy[deploy.index("## Before each live demo"):]
+    assert "azd env set MCP_MIN_REPLICAS 1" in warm and "azd env set MCP_MIN_REPLICAS 0" in warm
+    assert warm.index("MCP_MIN_REPLICAS 1") < warm.index("azd ai agent invoke") < warm.index("MCP_MIN_REPLICAS 0")
+    assert "error answer" in warm
+    gotchas = read_reference("gotchas.md")
+    row = next(line for line in gotchas.splitlines() if "MCP ACA cold start" in line)
+    assert "error answer" in row and "unavailable" in row
+
+
+# --- lot L4 parameters: Full-mode ops alerts, incident owner mailbox, document attack detection ---
+
+FULL_POSTURE = ("\n## 11f. Deployment Posture\n\n```yaml\ndeployment_posture:\n  deployment_target: customer-pilot\n"
+                "  source: provided\n```\n\n## 12. Production Readiness\n\n- **residency**: `EU`\n"
+                "- **incident_owner**: `{owner}`\n")
+
+
+def _gen_params(tmp_path: Path, fixture: Path, extra_spec: str = "") -> tuple[dict, str]:
+    project = tmp_path / fixture.name
+    shutil.copytree(fixture, project)
+    spec = project / "specs" / "SPEC.md"
+    spec.write_text(spec.read_text(encoding="utf-8") + extra_spec, encoding="utf-8")
+    result = _run([str(GENERATOR), "--project", str(project)], tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    params = json.loads((project / "infra" / "main.parameters.json").read_text())["parameters"]
+    return params, (project / "specs" / "deferred-steps.md").read_text()
+
+
+def test_full_mode_enables_ops_alerts_with_the_incident_owner_mailbox(tmp_path: Path):
+    params, _ = _gen_params(tmp_path, FIXTURE, FULL_POSTURE.format(owner="oncall@contoso.example"))
+    assert params["enableOpsAlerts"] == {"value": "${THREADLIGHT_OPS_ALERTS=true}"}
+    assert params["alertEmail"] == {"value": "${THREADLIGHT_ALERT_EMAIL=oncall@contoso.example}"}
+
+
+@pytest.mark.parametrize("owner", ["TBD", "", "oncall@customer.com", "<to be confirmed>"])
+def test_full_mode_never_invents_an_alert_mailbox(tmp_path: Path, owner: str):
+    params, deferred = _gen_params(tmp_path, FIXTURE, FULL_POSTURE.format(owner=owner))
+    assert params["enableOpsAlerts"] == {"value": "${THREADLIGHT_OPS_ALERTS=true}"}
+    # The template default (L4: "${THREADLIGHT_ALERT_EMAIL=}") stays; no mailbox is written.
+    assert params.get("alertEmail", {"value": "${THREADLIGHT_ALERT_EMAIL=}"})["value"] == "${THREADLIGHT_ALERT_EMAIL=}"
+    assert "THREADLIGHT_ALERT_EMAIL" in deferred
+
+
+def test_fast_poc_keeps_ops_alerts_and_document_attack_detection_off(tmp_path: Path):
+    params, _ = _gen_params(tmp_path, FIXTURE)
+    # Absent here, or the L4 template defaults (false / empty) after integration.
+    for name in ("enableOpsAlerts", "enableDocumentAttackDetection"):
+        assert "=true}" not in params.get(name, {}).get("value", ""), name
+    assert params.get("alertEmail", {"value": "${THREADLIGHT_ALERT_EMAIL=}"})["value"] == "${THREADLIGHT_ALERT_EMAIL=}"
+
+
+def test_grounded_pilot_enables_document_attack_detection(tmp_path: Path):
+    params, _ = _gen_params(tmp_path, FIXTURE.parent / "design-owned-mcp")
+    assert params["enableDocumentAttackDetection"] == {"value": "${THREADLIGHT_DOCUMENT_ATTACK_DETECTION=true}"}

@@ -323,7 +323,7 @@ capacity, pilot RBAC and telemetry, recommend-only, governed-write
 (`"action_mode": "governed-write"`: the one bound write is routed to the governed
 gateway, never served by the mock MCP server), selected governance, evals,
 deploy evidence, Foundry package gate exit 3) and the offline self-check.
-Private network (same pilot): [`references/private-profile.md`](references/private-profile.md).
+Private network (same pilot): [`references/private-profile.md`](references/private-profile.md). Conditional outputs: `scripts/foundry_iq_setup.py` only when SPEC § 11c selects `foundry-iq-index` (KB owner: the official `foundry-iq` skill), the `threadlight-workspace-ui` `chat` workspace only for a SPEC § 8 web channel (voice, Teams or API-only: none).
 
 Deployment is then the user's job, run with their own credentials:
 `azd auth login`, `azd up`, `python evals/run_evals.py`. After that, run the
