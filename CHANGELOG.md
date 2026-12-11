@@ -7,6 +7,19 @@ field.
 
 ## [Unreleased]
 
+### 2.85.1: patched aiohttp in the chat workspace shape
+
+- **Why.** 2.85.0 added `aiohttp` to the chat workspace image (A5, needed by
+  `azure.identity.aio`) at 3.11.18, which opened 50 Dependabot advisories
+  (17 high) on `shapes/chat/requirements.txt`.
+- **Fix** (`threadlight-workspace-ui` 1.2.1). Pin `aiohttp==3.14.5`, the
+  repo's reviewed floor already used by local-test, govern and the GHCP locks;
+  `requirements.lock` recompiled with sha256-only hashes (`multidict` 7.2.1),
+  hashes checked against PyPI. A shape test now rejects aiohttp below 3.14.5,
+  and the SKILL.md dependency floor for hand-written workspaces is 3.14.5.
+- **Not changed.** Workspaces already generated from 2.85.0 keep 3.11.18
+  until regenerated or edited; rebuild their image after updating the pin.
+
 ### 2.85.0: fixes from the December field test (gap review A1-A13, B1-B9, C1-C4)
 
 - **Why.** An end-to-end test on 10 Dec (HR policy pilot, Fast-PoC and Full,

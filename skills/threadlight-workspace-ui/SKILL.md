@@ -13,7 +13,7 @@ description: >
   Teams Adaptive Cards (use threadlight-hitl-patterns), real-time chat UI,
   framework-specific scaffolds (we ship pattern, not framework).
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
 ---
 
 # Threadlight Workspace UI
@@ -396,7 +396,7 @@ async for event in await oai.responses.create(input=question, stream=True):
 ```
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
-aiohttp>=3.10.0
+aiohttp>=3.14.5         # reviewed security floor (same as the shipped chat shape)
 python-multipart>=0.0.9    # Required for Form() — FastAPI won't parse form data without it
 azure-identity>=1.19.0
 azure-ai-projects>=2.1.0

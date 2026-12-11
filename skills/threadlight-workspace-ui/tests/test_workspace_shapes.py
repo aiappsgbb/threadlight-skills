@@ -354,6 +354,8 @@ def test_chat_dependencies_include_aiohttp_and_are_hash_locked():
     pins = dict(line.split("==", 1) for line in (CHAT / "requirements.txt").read_text().splitlines()
                 if "==" in line and not line.startswith("#"))
     assert {"fastapi", "uvicorn[standard]", "httpx", "azure-identity", "aiohttp"} <= set(pins)
+    # 3.11.18 shipped in 2.85.0 with 50 open advisories; 3.14.5 is the repo's reviewed floor.
+    assert tuple(map(int, pins["aiohttp"].split("."))) >= (3, 14, 5), pins["aiohttp"]
     lock = (CHAT / "requirements.lock").read_text()
     for name, version in pins.items():
         assert f"{name.split('[')[0]}=={version} \\" in lock, name
