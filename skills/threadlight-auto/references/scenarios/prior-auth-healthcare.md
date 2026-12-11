@@ -20,7 +20,7 @@ Use threadlight-auto with the prior-auth-healthcare scenario:
 | Industry | US health insurer / payer | Mention "EMR" / "hospital" / "provider" for switch |
 | Agent shape | 1 Foundry hosted agent + 4 in-process function tools (patient_lookup, procedure_code, medical_necessity, payer_policy) | `--simple` for single tool |
 | Model | `gpt-5.4-mini` (cap 30) | `--model gpt-5.4` for stronger reasoning on borderline cases |
-| Region | `westus3` → fallback `eastus2` → `northcentralus` | `--region <name>` |
+| Region | `westus3`; on quota failure the [region fallback policy](../../SKILL.md#region-fallback-policy) (`eastus2` → `northcentralus` only without a declared residency) | `--region <name>` |
 | Eval | 6-item smoke dataset (3 approved + 3 refer-for-review) | Out of the box |
 
 ## What threadlight-design will seed
