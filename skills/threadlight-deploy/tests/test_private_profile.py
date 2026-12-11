@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -227,6 +228,29 @@ def test_vnet_run_traces_the_command_without_expanding_it(private, tmp_path):
 def test_vnet_run_sync_keeps_evidence_recorded_on_the_host(private):
     # 2026-11-11: a second sync overwrote the agent/trace evidence recorded in the VNet.
     assert "--keep-newer-files" in (private / "scripts" / "private" / "vnet_run.py").read_text()
+
+
+def test_vnet_run_sync_merges_host_only_agent_and_service_keys(private, tmp_path):
+    # Gap review A9 (2026-12): sync replaced the host's azd env with the laptop copy and
+    # dropped the AGENT_* values `azd deploy` wrote on the host; the next postdeploy failed.
+    vr = _vnet_run(private)
+    laptop = 'AZURE_ENV_NAME="dev"\nSERVICE_MCP_NAME="laptop"\n'
+    host = ('AZURE_ENV_NAME="dev"\nAGENT_RETURNS_NAME="returns"\nSERVICE_MCP_NAME="host"\n'
+            'SERVICE_RETURNS_VERSION="3"\nHOST_ONLY_OTHER="x"\n')
+    merged = vr.merge_host_env(laptop, host)
+    assert 'AGENT_RETURNS_NAME="returns"' in merged and 'SERVICE_RETURNS_VERSION="3"' in merged
+    assert 'SERVICE_MCP_NAME="laptop"' in merged and 'SERVICE_MCP_NAME="host"' not in merged
+    assert "HOST_ONLY_OTHER" not in merged and merged.startswith(laptop)
+    script = vr.build_sync_script("/opt/threadlight/p.tgz", "/opt/threadlight/p")
+    backup, extract, merge = (script.index(s) for s in (".threadlight/env-host", "tar ", "merge-env"))
+    assert backup < extract < merge
+    env_file, saved = tmp_path / ".env", tmp_path / "host.env"
+    env_file.write_text(laptop)
+    saved.write_text(host)
+    done = subprocess.run([sys.executable, str(private / "scripts" / "private" / "vnet_run.py"), "merge-env",
+                           str(saved), str(env_file)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert env_file.read_text() == merged
 
 
 def test_vnet_run_archive_excludes_local_state(private, tmp_path):

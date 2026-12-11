@@ -160,9 +160,16 @@ on private endpoints and never cross the firewall.
 2. Laptop: `python scripts/private/vnet_run.py sync`, then
    `run "azd deploy --no-prompt"`, invoke, `record_deploy_evidence.py`,
    `run_evals.py`, `get specs/foundry-package-manifest.json`.
-   Sync **after** each `azd provision` and **before** `azd deploy`: the host
-   keeps its own azd environment values from deploy until the next sync.
-3. Laptop: `safe_check.py --phase post-deploy`.
+   Sync **after** each `azd provision` and **before** `azd deploy`. Sync copies
+   the laptop's azd environment to the host and merges back the host-only
+   `AGENT_*`/`SERVICE_*` values that `azd deploy` wrote there (laptop values win
+   for keys both sides have), so the next `postdeploy` still finds the agent.
+3. Laptop: `safe_check.py --phase post-deploy`. Every check is a control-plane
+   read except the channel probe: a private `web`/`teams` channel resolves only
+   in the VNet, so from the laptop it is recorded as `not_reachable_from_here`
+   (not verified, not a gap). Verify it from the operator host, without copying
+   the catalog there:
+   `python scripts/private/vnet_run.py run 'curl -fsS "https://$(azd env get-value WORKSPACE_FQDN)/health"'`.
 
 ## Live record (2026-11-11, internal nonproduction subscription, East US 2)
 

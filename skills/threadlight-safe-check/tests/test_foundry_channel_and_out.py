@@ -128,3 +128,55 @@ def test_deferral_without_not_provisioned_status_does_not_excuse() -> None:
     dm = {"expected_resource_types": PROJECT + ["Microsoft.Search/searchServices"]}
     payload = _run_postdeploy(PROJECT, dm=dm, deferred=DEFERRED.replace("not provisioned", "done"))
     assert "missing resource type: Microsoft.Search/searchServices" in payload["gaps"]
+
+
+def _web_channel_unresolvable(tmp_path: Path, monkeypatch, posture: str | None) -> dict:
+    """A web channel on an ACA whose FQDN does not resolve from this machine."""
+    import socket
+    import urllib.error
+    import urllib.request
+
+    root = tmp_path / "repo"
+    (root / "specs").mkdir(parents=True)
+    (root / "azure.yaml").write_text(AZURE_YAML, encoding="utf-8")
+    if posture:
+        (root / "specs" / "deployment-posture.md").write_text(f"networking: {posture}\n", encoding="utf-8")
+    manifest = root / "specs" / "manifest.json"
+    manifest.write_text(json.dumps({"deployment_manifest": {
+        "channels": [{"name": "Chat workspace", "type": "web", "service": "workspace"}]}}), encoding="utf-8")
+    out = root / "tests" / "postdeploy-manifest.json"
+    out.parent.mkdir()
+
+    def fake_az(*args, **kwargs):
+        if args[:2] == ("account", "show"):
+            return '{"id":"11111111-1111-1111-1111-111111111111","tenantId":"11111111-1111-1111-1111-111111111111"}'
+        if args[:2] == ("containerapp", "list"):
+            return json.dumps([{"name": "ca-workspace-x", "fqdn": "ca-workspace-x.internal.example", "image": "i",
+                                "state": "Running"}])
+        return "[]"
+
+    def unresolvable(*args, **kwargs):
+        raise urllib.error.URLError(socket.gaierror(8, "nodename nor servname provided, or not known"))
+
+    monkeypatch.setattr(sc, "_az", fake_az)
+    monkeypatch.setattr(sc, "_repo_root_for_manifest", lambda manifest, explicit_root=None: root)
+    monkeypatch.setattr(sc, "_load_effective_mcp_config", lambda r: {})
+    monkeypatch.setattr(urllib.request, "urlopen", unresolvable)
+    sc.phase_postdeploy(manifest, out, "rg-1", repo_root=root)
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def test_private_web_channel_unreachable_from_here_is_not_a_gap(tmp_path, monkeypatch) -> None:
+    # Gap review A10 (2026-12): from the laptop the private workspace FQDN does not
+    # resolve; safe-check reported a channel gap although the channel is private by design.
+    payload = _web_channel_unresolvable(tmp_path, monkeypatch, "private")
+    (channel,) = payload["channels"]
+    assert channel["status"] == "not_reachable_from_here"
+    assert "vnet_run.py" in channel["note"]
+    assert not [g for g in payload["gaps"] if "Chat workspace" in g]
+
+
+def test_public_web_channel_unreachable_is_still_a_gap(tmp_path, monkeypatch) -> None:
+    payload = _web_channel_unresolvable(tmp_path, monkeypatch, None)
+    assert payload["channels"][0]["status"] == "ERROR"
+    assert any("Chat workspace" in g and "web probe failed" in g for g in payload["gaps"])

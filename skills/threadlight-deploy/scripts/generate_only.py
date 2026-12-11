@@ -1175,6 +1175,10 @@ python <threadlight-skills>/skills/threadlight-safe-check/scripts/safe_check.py 
 With `networking: private` in `specs/deployment-posture.md` it fails on any
 resource with `publicNetworkAccess` enabled, a missing or unapproved private
 endpoint, an unlinked private DNS zone or an external Container Apps environment.
+A private web or Teams channel does not resolve from the laptop: safe-check records
+it as `not_reachable_from_here` (not verified, not a gap). Check it from the host,
+for example `python scripts/private/vnet_run.py run 'curl -fsS "https://$(azd env get-value WORKSPACE_FQDN)/health"'`
+when a chat workspace was generated.
 
 **Not covered here:** hosted-agent egress goes out through the NAT gateway
 without an allow-list (add Azure Firewall with the documented endpoints for
