@@ -200,6 +200,70 @@ class EvaluationRulesTests(unittest.TestCase):
         self.assertIn("enabled = False", code)
 
 
+class AlertArtifactTests(unittest.TestCase):
+    """EVAL-104 needs a real alert artifact, never prose that mentions alerts (B8)."""
+
+    def _caps(self, files):
+        import shutil
+        import tempfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        for rel, text in files.items():
+            path = os.path.join(tmp, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        return ec.evaluate(tmp, freshness_days=3650)
+
+    def test_spec_prose_about_alerts_does_not_wire_eval_104(self):
+        caps = self._caps({
+            "specs/SPEC.md": "## 9. Evals\nAlert the on-call team and notify owners when the eval "
+                             "pass rate breaches the threshold.\n",
+            "src/app.py": "# TODO: notify on eval regression and alert ops\n",
+            "evals/plan.yaml": "alerting: notify the team when evaluation scores drop\n",
+        })
+        self.assertEqual(caps["alert_wired"]["status"], "must-fix")
+
+    def test_bicep_scheduled_query_rule_on_eval_results_passes(self):
+        caps = self._caps({"infra/monitoring/eval-alert.bicep": (
+            "resource evalAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' = {\n"
+            "  name: 'eval-score-breach'\n  properties: {\n"
+            "    criteria: { allOf: [ { query: 'customEvents | where name == \"gen_ai.evaluation.result\"' } ] }\n"
+            "  }\n}\n")})
+        self.assertEqual(caps["alert_wired"]["status"], "pass")
+        self.assertIn("infra/monitoring/eval-alert.bicep", caps["alert_wired"]["evidence"])
+
+    def test_arm_metric_alert_and_workflow_failure_notification_pass(self):
+        arm = {"resources": [{"type": "Microsoft.Insights/metricAlerts", "name": "eval-pass-rate",
+                              "properties": {"description": "continuous eval pass_rate"}}]}
+        import json
+        self.assertEqual(self._caps({"infra/alerts.json": json.dumps(arm)})["alert_wired"]["status"], "pass")
+        workflow = ("on:\n  schedule:\n    - cron: '0 6 * * *'\njobs:\n  evals:\n    steps:\n"
+                    "      - run: python evals/run_evals.py --gate\n"
+                    "      - if: failure()\n        run: gh issue create --title 'eval gate failed'\n")
+        caps = self._caps({".github/workflows/evals.yml": workflow})
+        self.assertEqual(caps["alert_wired"]["status"], "pass")
+
+    def test_unrelated_alert_or_documented_bicep_does_not_pass(self):
+        caps = self._caps({
+            "infra/cpu-alert.bicep": "resource cpu 'Microsoft.Insights/metricAlerts@2018-03-01' = {\n"
+                                     "  name: 'cpu-high'\n}\n",
+            "docs/eval-alert.md": "```bicep\nresource a 'Microsoft.Insights/metricAlerts@2018-03-01'"
+                                  " = { name: 'eval-pass-rate' }\n```\n",
+        })
+        self.assertEqual(caps["alert_wired"]["status"], "must-fix")
+
+    def test_copilot_runtime_cache_is_never_evidence(self):
+        caps = self._caps({
+            ".copilot-runtime/skills/threadlight-evals/references/fixtures/infra/eval-alert.bicep":
+                "resource a 'Microsoft.Insights/metricAlerts@2018-03-01' = { name: 'eval-pass-rate' }\n",
+            "src/.copilot-runtime/cache/evals/ab/champion-challenger.yaml": "champion: v1\nchallenger: v2\n",
+            "evals/.copilot-runtime/champion.py": "champion = 'v1'; challenger = 'v2'\n",
+        })
+        self.assertEqual(caps["alert_wired"]["status"], "must-fix")
+        self.assertNotEqual(caps["ab_comparison_present"]["status"], "pass")
+
+
 def _gate_pilot(tmp, *, rows=60, heldout=True, mapped=True, builtin="builtin.task_adherence",
                 spec="Escalate refunds over the ceiling; refuse prompt injection.", runs=None, tools=True):
     """Minimal pilot with an azure.eval.yaml gate, built with the real scaffold."""
