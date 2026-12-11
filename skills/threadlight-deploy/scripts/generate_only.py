@@ -1322,6 +1322,25 @@ azd up
 Images build remotely in ACR (`remoteBuild: true`), so no local Docker daemon or
 registry login is required.
 
+## Before each live demo: warm the MCP server
+
+The MCP Container App scales to zero when idle (`MCP_MIN_REPLICAS=0`, no
+always-on cost). A cold start is not just a slower first answer: a turn whose
+tool call arrives while the replica is still starting gets an error answer (the
+agent's "source unavailable" fallback). Observed in a pilot: the replica was ready
+47 s after the 76 s turn had already ended. Keep one replica warm for the demo
+window ([cold start](https://learn.microsoft.com/azure/container-apps/cold-start)),
+then scale back to zero:
+
+```sh
+azd env set MCP_MIN_REPLICAS 1 && azd provision   # before the demo
+azd ai agent invoke {agent} "<a killer prompt>"   # expect a cited answer, not the fallback
+azd env set MCP_MIN_REPLICAS 0 && azd provision   # after the demo
+```
+
+With `--profile private`, run `azd provision` from the laptop and the invoke
+through `scripts/private/vnet_run.py run`.
+
 ## Record deploy evidence
 
 ```sh

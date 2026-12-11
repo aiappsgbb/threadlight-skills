@@ -776,3 +776,16 @@ def test_sdk_line_v1_escape_hatch_keeps_github_copilot_sdk_1(tmp_path: Path):
     assert (agent / "Dockerfile").read_text() == (v1 / "Dockerfile").read_text()
     bad = _run([str(GENERATOR), "--project", str(project), "--force", "--sdk-line", "v3"], tmp_path)
     assert bad.returncode == 2 and "--sdk-line" in bad.stderr
+
+
+def test_deploy_md_warms_the_mcp_server_before_each_demo(generated: Path):
+    # Gap review A11 (2026-12): with MCP_MIN_REPLICAS=0 the first turn after idle answered
+    # the "source unavailable" fallback (replica ready 47 s after the turn ended), not a slow answer.
+    deploy = (generated / "DEPLOY.md").read_text()
+    warm = deploy[deploy.index("## Before each live demo"):]
+    assert "azd env set MCP_MIN_REPLICAS 1" in warm and "azd env set MCP_MIN_REPLICAS 0" in warm
+    assert warm.index("MCP_MIN_REPLICAS 1") < warm.index("azd ai agent invoke") < warm.index("MCP_MIN_REPLICAS 0")
+    assert "error answer" in warm
+    gotchas = read_reference("gotchas.md")
+    row = next(line for line in gotchas.splitlines() if "MCP ACA cold start" in line)
+    assert "error answer" in row and "unavailable" in row
