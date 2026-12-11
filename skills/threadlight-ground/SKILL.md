@@ -40,6 +40,12 @@ five findings.
 > real agent for you. Running those probes against production or pilot data
 > is an operator decision; this script only assesses evidence the operator
 > already captured and supplies.
+>
+> **Owner note.** This skill never provisions a knowledge base. A
+> `threadlight-deploy` generate-only repo whose SPEC § 11c selects
+> `foundry-iq-index` ships `scripts/foundry_iq_setup.py` (the first step of the
+> `foundry-iq` skill's work, listed in `specs/deferred-steps.md`); run this skill
+> after the knowledge base exists and is bound, on the probes it then allows.
 
 ## What this skill does and does not do
 

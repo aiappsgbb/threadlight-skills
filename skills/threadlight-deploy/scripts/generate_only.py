@@ -81,6 +81,9 @@ MIN_MODEL_CAPACITY = 300
 # SPEC section 11c modules that the pilot infra/main.bicep provisions (plus the
 # always-created Foundry account/project, ACR and UAMI).
 PILOT_MODULES = {"aca-mcp", "app-insights"}
+# SPEC § 11c selector whose knowledge base the official `foundry-iq` skill owns;
+# generate_only ships scripts/foundry_iq_setup.py for it.
+FOUNDRY_IQ_MODULE = "foundry-iq-index"
 # Distribution -> import names where they differ (conservative; anything not
 # listed imports under its normalized distribution name).
 DIST_IMPORTS = {
@@ -1023,9 +1026,9 @@ def _private_data_row(modules: list[str]) -> str:
     if not modules:
         return ""
     return (f"| SPEC § 11c {', '.join(f'`{m}`' for m in modules)} | provisioned privately | Created with public "
-            "network access disabled, a private endpoint and DNS, read access for the project identity. Wiring the "
-            "Foundry IQ knowledge base and loading data stay with `threadlight-ground`; until then knowledge tools "
-            "use the local stand-in. |\n")
+            "network access disabled, a private endpoint and DNS, read access for the project identity. The "
+            "Foundry IQ knowledge base and its data are owned by the official `foundry-iq` skill; until it is "
+            "built and bound, knowledge tools use the local stand-in. |\n")
 
 
 def _unprovisioned_rows(unprovisioned: list[str], standins: list[str]) -> str:
@@ -1035,11 +1038,25 @@ def _unprovisioned_rows(unprovisioned: list[str], standins: list[str]) -> str:
     return (
         f"| SPEC § 11c modules {', '.join(f'`{m}`' for m in unprovisioned)} | not provisioned | "
         "Selected in SPEC § 11c, but generate-only uses the pilot `infra/main.bicep`, which does not "
-        "create them. Provision them and the knowledge base with `threadlight-ground` (Foundry IQ) or "
-        "`threadlight-production-ready` after `azd up`. Until then the knowledge tool(s) "
+        "create them. Provision them after `azd up`; the knowledge base is owned by the official `foundry-iq` "
+        "skill. Until then the knowledge tool(s) "
         f"{tools} answer from a read-only local stand-in over `specs/knowledge/` served by the MCP "
         "server, which is not Foundry IQ evidence. |\n"
     )
+
+
+def _foundry_iq_row(project: str, private: bool, standins: list[str]) -> str:
+    """The deferred step that builds the Foundry IQ knowledge base with the generated setup script."""
+    command = ('`python scripts/private/vnet_run.py run "python3 scripts/foundry_iq_setup.py"` (inside the VNet; '
+               "the endpoint comes from the azd output `AZURE_AI_SEARCH_ENDPOINT`)" if private else
+               "`python scripts/foundry_iq_setup.py --search-endpoint https://<service>.search.windows.net`")
+    tools = ", ".join(f"`{n}`" for n in standins) or "the knowledge tools"
+    return (f"| Foundry IQ knowledge base (`{FOUNDRY_IQ_MODULE}`) | deferred | Owner: the official `foundry-iq` "
+            "skill. With the Azure AI Search service in place (Search Service Contributor and Search Index Data "
+            f"Contributor for you), run {command}. It creates `{project}-index` from `specs/knowledge/*.md`, the "
+            f"knowledge source `{project}-ks` and the knowledge base `{project}-kb` (REST `2026-10-01`, Microsoft "
+            "Entra auth, no keys) and runs retrieve probes; `--dry-run` prints the requests offline. Then bind "
+            f"{tools} to `{project}-kb` with `foundry-iq`; until then they answer from the local stand-in. |\n")
 
 
 def _model_row(model: tuple[str, str] | None) -> str:
@@ -1280,8 +1297,10 @@ def render_deploy_md(project: str, agent: str, plan: list[dict[str, Any]], unpro
         notes += ("\n**Not provisioned here.** SPEC § 11c selects "
                   + ", ".join(f"`{m}`" for m in unprovisioned)
                   + ", which `infra/main.bicep` does not create. Knowledge tools answer from a local stand-in "
-                  "over `specs/knowledge/` until `threadlight-ground` provisions the knowledge base. See "
-                  "`specs/deferred-steps.md`.\n")
+                  "over `specs/knowledge/` until the knowledge base exists; its owner is the official "
+                  "`foundry-iq` skill"
+                  + (" (`scripts/foundry_iq_setup.py` builds it)" if FOUNDRY_IQ_MODULE in unprovisioned else "")
+                  + ". See `specs/deferred-steps.md`.\n")
     return f"""# Deploy {project}
 
 <!-- {MARKER} -->
@@ -1818,12 +1837,15 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
                       + (_RECOMMEND_ONLY_ROW if recommends_only else "")
                       + (_AUTOPILOT_ROW if autopilot_on else "")
                       + (_governed_write_row(gateway_write) if gateway_write else ""))
+    foundry_iq = FOUNDRY_IQ_MODULE in selected
+    if foundry_iq:
+        deferred_extra += _foundry_iq_row(project, private, [t["name"] for t in standins])
     if implicit_knowledge:
         deferred_extra += (f"| Knowledge search `{KNOWLEDGE_TOOL}` | local stand-in | SPEC § 6 declares no "
                            "knowledge tool, but `specs/knowledge/*.md` exists: the MCP server exposes the "
                            f"read-only `{KNOWLEDGE_TOOL}` over it so the agent can cite policy clauses. Provision "
-                           "Foundry IQ with `threadlight-ground` and bind the knowledge base; this stand-in is "
-                           "not Foundry IQ evidence. |\n")
+                           "Foundry IQ with the official `foundry-iq` skill and bind the knowledge base; this "
+                           "stand-in is not Foundry IQ evidence. |\n")
     if standins and not has_corpus:
         deferred_extra += ("| Knowledge corpus | missing | SPEC § 6 knowledge tool(s) "
                            + ", ".join(f"`{t['name']}`" for t in standins)
@@ -1865,7 +1887,8 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
             "no agent invocation, App Insights trace or Foundry eval run recorded",
             "deferred: T-0, Phase 3.5, Phase 6.5 Azure steps, Phase 7 Citadel (see specs/deferred-steps.md)",
             *([f"not provisioned: SPEC 11c modules {', '.join(unprovisioned)} (knowledge tools use a local "
-               "stand-in over specs/knowledge until threadlight-ground runs)"] if unprovisioned else []),
+               "stand-in over specs/knowledge until the foundry-iq skill provisions and binds the knowledge "
+               "base)"] if unprovisioned else []),
             *(["governance selected but not packaged: SPEC 11a bindings are not enforced until the "
                "threadlight-govern package exists (safe-check reports a governance gap)"]
               if governance and governance["status"] == "selected" else []),
@@ -1927,6 +1950,9 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
     }
     if private:
         text_outputs.update(_private_outputs())
+    if foundry_iq:
+        text_outputs["scripts/foundry_iq_setup.py"] = (GEN / "templates" / "foundry_iq_setup.py.tmpl").read_text(
+            encoding="utf-8").replace("__PROJECT_NAME__", project)
     if harness:
         text_outputs.update(_harness_outputs(project, agent, description, instructions, skills, served, harness,
                                              params, postdeploy, cfg, spec))

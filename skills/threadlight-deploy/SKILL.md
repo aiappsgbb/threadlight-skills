@@ -324,6 +324,11 @@ capacity, pilot RBAC and telemetry, recommend-only, governed-write
 gateway, never served by the mock MCP server), selected governance, evals,
 deploy evidence, Foundry package gate exit 3) and the offline self-check.
 Private network (same pilot): [`references/private-profile.md`](references/private-profile.md).
+When SPEC § 11c selects `foundry-iq-index`, the repo also gets
+`scripts/foundry_iq_setup.py` (index, knowledge source, knowledge base and
+retrieve probes over `specs/knowledge/`, REST `2026-10-01`, Entra auth); the
+knowledge base stays owned by the official `foundry-iq` skill, and
+`specs/deferred-steps.md` carries the exact command.
 
 Deployment is then the user's job, run with their own credentials:
 `azd auth login`, `azd up`, `python evals/run_evals.py`. After that, run the
