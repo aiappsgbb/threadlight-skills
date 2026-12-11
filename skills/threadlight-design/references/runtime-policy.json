@@ -426,6 +426,51 @@
       "governed-tool-gateway"
     ]
   },
+  "model_gateway_constraints": {
+    "copilot_sdk_citadel_model_path": {
+      "framework": "microsoft-copilot-sdk",
+      "applies_when": "SPEC § 11b governance_hub.required is yes and governance_hub.model_traffic_via_hub is not false (an unknown answer counts as mandatory)",
+      "spec_fields": {
+        "required": "governance_hub.required",
+        "model_traffic": "governance_hub.model_traffic_via_hub",
+        "route": "governance_hub.copilot_sdk_model_route",
+        "route_source": "governance_hub.copilot_sdk_route_source",
+        "route_evidence": "governance_hub.copilot_sdk_route_evidence",
+        "alternative_route": "governance_hub.copilot_sdk_alternative_route"
+      },
+      "decision": "stop-and-ask",
+      "resolution_values": [
+        "switch-to-maf",
+        "declared-alternative-route"
+      ],
+      "resolution_source_allowed": [
+        "user"
+      ],
+      "agent_may_resolve_on_own_initiative": false,
+      "switch_to_maf_requires": "specs/foundation.md framework: microsoft-agent-framework (MAF agent + responses, policy_route explicit-supported-choice or a MAF route), then re-run the gate",
+      "reason": "Citadel spoke Option B routes model calls through a Foundry APIM connection that resolves connectionName/model only at agent level (prompt agents; MAF FoundryChatClient in threadlight-citadel-spoke). The Copilot SDK hosted agent calls a model endpoint directly (BYOK provider), so it cannot use the connection and a mandatory hub model path is not honoured by default.",
+      "evidence": {
+        "quote": "Connected models and BYOM work with Agents v2 prompt agents.",
+        "url": "https://learn.microsoft.com/azure/foundry/agents/how-to/ai-gateway#review-supported-configurations-and-limitations",
+        "fetched": "2026-12-11"
+      },
+      "maf_hosted_connection_resolution": "da verificare",
+      "maf_hosted_connection_resolution_note": "The Learn BYOM page documents connected models for Agents v2 prompt agents; it does not state that a MAF hosted agent resolves connectionName/model. threadlight-citadel-spoke documents the FoundryChatClient wiring without live proof.",
+      "known_alternatives": {
+        "citadel-entra-token-product": {
+          "status": "not-proven",
+          "satisfies_hub_mandate": null,
+          "description": "Da provare: a Citadel APIM product that validates the hosted agent's Microsoft Entra token (validate-azure-ad-token, as the private-profile APIM does) instead of a subscription key, with the Copilot SDK pointed at the hub through MODEL_GATEWAY_URL. Needs a hub-side product policy owned by the hub team and live positive/negative evidence; never presented as supported."
+        },
+        "external-gateway-pass-through": {
+          "status": "documented-in-repo",
+          "satisfies_hub_mandate": false,
+          "description": "threadlight-deploy --model-gateway external is a pass-through to the spoke project's own endpoint, not to the Citadel hub, so it does not satisfy a mandatory hub model path."
+        }
+      },
+      "other_alternative_status": "not-proven"
+    }
+  },
   "default": {
     "framework": "microsoft-copilot-sdk",
     "runtime_shape": "agent",
@@ -447,6 +492,23 @@
       "framework": "microsoft-agent-framework",
       "runtime_shape": "workflow",
       "protocol": "responses"
+    }
+  ],
+  "unsupported_combinations": [
+    {
+      "framework": "microsoft-copilot-sdk",
+      "runtime_shape": "agent",
+      "protocol": "responses",
+      "platform_status": "documented: hosted agents can wrap other frameworks and agent SDKs with azure-ai-agentserver-responses or azure-ai-agentserver-invocations",
+      "platform_source": "https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents",
+      "repo_status": "not-implemented",
+      "repo_evidence": "skills/threadlight-deploy/references/hosted-agent/ghcp/references: container.py serves InvocationAgentServerHost only and yaml/azure.yaml declares protocol: invocations",
+      "design_question": "The request names the Copilot SDK with the Responses protocol. The Threadlight GHCP template serves Invocations only. Keep the Copilot SDK on invocations, or move to MAF + responses? (Building a Copilot SDK Responses host is outside the shipped templates.)",
+      "choices": [
+        "microsoft-copilot-sdk + agent + invocations",
+        "microsoft-agent-framework + agent + responses"
+      ],
+      "agent_may_resolve_on_own_initiative": false
     }
   ],
   "routes": [

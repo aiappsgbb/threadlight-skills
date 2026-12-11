@@ -23,7 +23,11 @@ Stdlib only, so blueprint tests, generate_only and the Cowork qualify bundle can
 all call it.
 
 CLI: ``python skills/_shared/agent_type_policy.py --spec specs/SPEC.md [--json | --verdict-md |
---autopilot-json | --autopilot-verdict-md]``
+--autopilot-json | --autopilot-verdict-md | --foundation specs/foundation.md --model-gateway-json]``
+
+``resolve_model_gateway`` is the Citadel model-path gate: when SPEC § 11b makes the hub
+mandatory for model traffic and ``specs/foundation.md`` keeps the Copilot SDK, the design
+stops until the SE chooses MAF or declares an alternative route (never proven here).
 """
 from __future__ import annotations
 
@@ -68,12 +72,17 @@ def spec_mapping(spec: str, key: str) -> dict[str, str | None] | None:
     if not m:
         return None
     values: dict[str, str | None] = {}
+    indent: int | None = None
     for line in spec[m.end():].splitlines()[1:]:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
+        depth = len(line) - len(line.lstrip())
+        if indent is not None and depth > indent:
+            continue  # nested list items or mappings under a child (e.g. access_contracts)
         child = re.match(r"^[ \t]+([A-Za-z_][\w-]*):[ \t]*(.*)$", line)
-        if not child:
+        if not child or (indent is not None and depth != indent):
             break
+        indent = depth
         # "none" is a real answer here (e.g. consequential_write_seam: none), not a null.
         values[child.group(1)] = _clean(child.group(2), ("", "null", "~"))
     return values
@@ -261,6 +270,67 @@ def resolve_autopilot(spec: str, policy: dict[str, Any] | None = None) -> dict[s
     return result
 
 
+def _yes(value: str | None) -> bool | None:
+    lowered = (value or "").lower()
+    return True if lowered in ("yes", "true") else False if lowered in ("no", "false") else None
+
+
+def resolve_model_gateway(spec: str, foundation: str | None, policy: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Citadel model-path gate: SPEC § 11b against the framework locked in ``specs/foundation.md``.
+
+    Returns ``{verdict, framework, choices, reasons, advisories, proven}``. ``verdict`` is
+    ``not-applicable`` (no mandatory hub model path), ``ok`` (MAF), ``stop`` (the SE must
+    choose ``switch-to-maf`` or ``declared-alternative-route``) or ``alternative-declared``
+    (the SE's declared route, never proven by this check). A missing foundation means the
+    policy default framework.
+    """
+    policy = policy or load_policy()
+    rule = policy["model_gateway_constraints"]["copilot_sdk_citadel_model_path"]
+    raw = (spec_scalar(foundation, "framework") if foundation else None) or policy["default"]["framework"]
+    framework = policy.get("framework_aliases", {}).get(raw, raw)
+    hub = spec_mapping(spec, "governance_hub") or {}
+    result: dict[str, Any] = {"verdict": "not-applicable", "framework": framework, "choices": [],
+                              "reasons": [], "advisories": [], "proven": None}
+    if _yes(hub.get("required")) is not True or _yes(hub.get("model_traffic_via_hub")) is False:
+        return result
+    if framework != rule["framework"]:
+        result["verdict"] = "ok"
+        result["advisories"].append(
+            f"MAF hosted agent resolving the Citadel Foundry connection (connectionName/model): "
+            f"{rule['maf_hosted_connection_resolution']} ({rule['maf_hosted_connection_resolution_note']})")
+        return result
+
+    reasons = [f"governance_hub.model_traffic_via_hub={hub.get('model_traffic_via_hub')!r} with framework "
+               f"{framework}: {rule['reason']} Evidence: \"{rule['evidence']['quote']}\" ({rule['evidence']['url']})"]
+    route = (hub.get("copilot_sdk_model_route") or "").lower()
+    source = (hub.get("copilot_sdk_route_source") or "").lower()
+    if route not in rule["resolution_values"]:
+        reasons.append("governance_hub.copilot_sdk_model_route is not set: the SE must choose "
+                       + " or ".join(rule["resolution_values"]))
+    elif source not in rule["resolution_source_allowed"] or not hub.get("copilot_sdk_route_evidence"):
+        reasons.append("copilot_sdk_route_source must be 'user' with copilot_sdk_route_evidence "
+                       "(the agent never chooses the route)")
+    elif route == "switch-to-maf":
+        reasons.append(f"switch-to-maf chosen but specs/foundation.md still has framework {framework}: "
+                       f"{rule['switch_to_maf_requires']}")
+    else:
+        alternative = hub.get("copilot_sdk_alternative_route")
+        known = rule["known_alternatives"].get(alternative or "", {})
+        if not alternative:
+            reasons.append("declared-alternative-route needs copilot_sdk_alternative_route")
+        elif known.get("satisfies_hub_mandate") is False:
+            reasons.append(f"{alternative}: {known['description']}")
+        else:
+            status = known.get("status", rule["other_alternative_status"])
+            result.update({"verdict": "alternative-declared", "proven": False,
+                           "advisories": [f"{alternative}: {status}, not proven by this check; live positive and "
+                                          "negative evidence is required before claiming hub governance of "
+                                          "model traffic"]})
+            return result
+    result.update({"verdict": "stop", "choices": list(rule["resolution_values"]), "reasons": reasons})
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Resolve SPEC agent_type against runtime-policy.json")
     parser.add_argument("--spec", required=True, help="path to specs/SPEC.md")
@@ -269,8 +339,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--autopilot-json", action="store_true", help="print the autopilot blueprint resolution")
     parser.add_argument("--autopilot-verdict-md", action="store_true",
                         help="print the SPEC § 11e autopilot fit verdict block")
+    parser.add_argument("--foundation", help="path to specs/foundation.md (framework for --model-gateway-json)")
+    parser.add_argument("--model-gateway-json", action="store_true",
+                        help="print the Citadel model-path gate (SPEC § 11b vs the foundation framework)")
     args = parser.parse_args(argv)
     spec = Path(args.spec).read_text(encoding="utf-8")
+    if args.model_gateway_json:
+        foundation = Path(args.foundation) if args.foundation else None
+        text = foundation.read_text(encoding="utf-8") if foundation and foundation.is_file() else None
+        print(json.dumps(resolve_model_gateway(spec, text), indent=2, ensure_ascii=False))
+        return 0
     if args.autopilot_json:
         print(json.dumps(resolve_autopilot(spec), indent=2))
         return 0
