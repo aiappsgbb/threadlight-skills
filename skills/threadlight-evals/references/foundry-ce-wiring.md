@@ -76,7 +76,15 @@ Continuous rule for a prompt agent:
 
 Results appear on the Foundry Evaluations page and the agent's Monitor tab. Wire an
 Azure Monitor alert for pass-rate or threshold breach and commit it under `infra/`
-so EVAL-104 can be verified.
+so EVAL-104 can be verified: a `Microsoft.Insights/scheduledQueryRules` (log search on
+the evaluation results) or `Microsoft.Insights/metricAlerts` resource in a file that
+names the eval, written in Bicep, ARM, Terraform or an `az monitor ... create` script.
+A Plan B workflow counts when it runs the evals and has an `if: failure()` notification
+step. Prose never counts: a SPEC or doc that says "alert" or "notify" leaves EVAL-104
+`must-fix`. Foundry also offers **Evaluation Alerts (preview)** in the agent Monitor
+settings ([Learn](https://learn.microsoft.com/azure/foundry/observability/how-to/how-to-monitor-agents-dashboard#configure-settings)).
+That is portal configuration with no documented export, so the checker cannot see it
+(da verificare); commit the Azure Monitor rule as well.
 
 ## Legacy
 

@@ -13,7 +13,7 @@ description: >
   Teams Adaptive Cards (use threadlight-hitl-patterns), real-time chat UI,
   framework-specific scaffolds (we ship pattern, not framework).
 metadata:
-  version: "1.1.1"
+  version: "1.2.0"
 ---
 
 # Threadlight Workspace UI
@@ -195,15 +195,21 @@ anatomy and visual rules; the index says which shapes ship copyable files.
 | `console` | not shipped — generate from spec | — | — |
 | `kanban` | not shipped — generate from spec | — | — |
 | `map` | not shipped — generate from spec | — | — |
-| `chat` | not shipped — generate from spec | — | — |
+| `chat` | runnable reference (FastAPI proxy + static UI) | `references/shapes/chat/` | `static/index.html` |
 <!-- /threadlight:shape-index -->
 
 `case-list` is the runnable reference: queue + detail pane, the three HITL
 panels wired in, a `pending_approval` card that shows the
 `threadlight-review-action` command instead of approving, and a documented
 `data/cases.json` contract (see `references/shapes/case-list/README.md`).
-The other shapes have no template in this skill; Step 2 defines how to
-generate them and how to report that.
+`chat` is the runnable conversational reference: a FastAPI proxy to the
+hosted agent's Invocations endpoint, a static chat page and a hashed
+`requirements.lock` that includes `aiohttp` (see
+`references/shapes/chat/README.md`). `threadlight-deploy` generate-only
+copies it only when SPEC § 8 declares a web channel; voice uses the Hosted
+Voice front-end, Teams/Microsoft 365 or API-only channels get no workspace.
+The workspace is never mandatory. The other shapes have no template in this
+skill; Step 2 defines how to generate them and how to report that.
 
 ### `case-list`
 
@@ -355,6 +361,11 @@ experience backed by a Foundry hosted agent.
   - File download button when agent generates reports
 - **Bottom**: auto-resizing textarea + send button
 
+**Runnable reference:** `references/shapes/chat/` (GHCP hosted agents on the
+Invocations protocol: `POST {project}/agents/{agent}/endpoint/protocols/invocations`
+with `"stream": false`, exact hashed pins including `aiohttp`). The snippet below
+is the pattern for agents on the Responses protocol.
+
 **Backend (FastAPI proxy — mandatory for ACA-hosted chat workspaces):**
 
 The browser cannot hold an Entra token for `https://ai.azure.com/.default`
@@ -433,7 +444,7 @@ only via Teams cards (see `threadlight-hitl-patterns`)".
 Look the shape up in the [shape availability index](#shape-availability-index)
 and follow the matching path:
 
-- **Runnable reference** (today only `case-list`): copy
+- **Runnable reference** (`case-list`, `chat`): copy
   `references/shapes/{shape}/` into `src/workspace/` and serve it once
   (`python3 -m http.server` in that folder) before tailoring, to confirm it
   loads its data and panels.
@@ -819,13 +830,16 @@ the workspace and the cinematic feel like the same product:
 | `references/shapes/README.md` | Shape availability (mirrors the index above) |
 | `references/shapes/case-list/` | Runnable case-list reference: `index.html`, `workspace.css`, `workspace.js`, `data/cases.json`, `components/` |
 | `references/shapes/case-list/README.md` | Run instructions, `data/cases.json` contract, approval boundary, framework mapping |
+| `references/shapes/chat/` | Runnable chat reference: `app.py` (FastAPI proxy), `static/`, `requirements.txt` + hashed `requirements.lock` (incl. `aiohttp`), `Dockerfile`, `workspace.bicep` |
+| `references/shapes/chat/README.md` | Agent call contract, session handling, reachability (private VNet, Fast-PoC IP allow-list), when generate-only ships it |
 | `references/palettes.md` | Per-process accent color palette catalog |
 
-> The HITL panels and the `case-list` shape are runnable references
-> (`tests/test_workspace_shapes.py` serves a copy and checks its assets).
-> `inbox`, `dashboard`, `console`, `kanban`, `map` and `chat` ship no
-> template: generate them from the spec as described in Step 2 and say so in
-> the hand-off. A shape is added to the index only when its folder runs.
+> The HITL panels and the `case-list` and `chat` shapes are runnable references
+> (`tests/test_workspace_shapes.py` serves a copy and checks its assets; the
+> chat proxy runs with a stubbed agent call). `inbox`, `dashboard`, `console`,
+> `kanban` and `map` ship no template: generate them from the spec as described
+> in Step 2 and say so in the hand-off. A shape is added to the index only when
+> its folder runs.
 
 ---
 

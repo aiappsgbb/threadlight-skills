@@ -7,7 +7,7 @@ description: >-
   value page for the process owner and sponsor (pilot_value.py). Not for
   deployment, runtime implementation, model evaluation or hub provisioning.
 metadata:
-  version: "0.17.1"
+  version: "0.18.0"
 ---
 
 # Threadlight Production Ready — paving the path to production
@@ -157,7 +157,7 @@ The skill exposes an **explicit production-onboarding workflow**:
 
 1. **Assess (always safe, always read-only).** A Python script
    (`scripts/production_ready.py`) inventories your target Azure
-   subscription/resource group, scores it against 200 findings spanning 13
+   subscription/resource group, scores it against 201 findings spanning 13
    production-readiness pillars, and emits the scorecard/report plus an
    `apply-plan.json` that names every must-fix gap and the remediation recipe
    that closes it.
@@ -436,7 +436,15 @@ client secret (IAM-006, must-fix); it names a **responsible owner** (IAM-007,
 should-fix); it is scoped **least-privilege** — no Owner/Contributor/UAA or
 wildcard `*.ReadWrite.All` Graph (IAM-008, must-fix); and it declares a
 **lifecycle** — a `reviewBy`/`expiresOn` signal, with federated identities passing
-automatically (IAM-009, should-fix). Inspect or refresh the inventory with:
+automatically (IAM-009, should-fix). Vendored catalog copies (`.tlcat/`,
+`skills/threadlight-*`, `skills/_shared`) are not scanned. A privileged role
+assignment whose `description` starts with `threadlight-declared-exception:`
+followed by the reason is a **declared exception**: IAM-008 (and IAM-102 live)
+report it with its reason as should-fix, not must-fix. A tenth check, IAM-010
+(must-fix), flags an MCP server protected by network isolation only (SPEC § 11f
+`deployment_posture.overrides.mcp_auth: network-only`, or an internal MCP
+container app with no auth): fine for a pilot, a blocker for production.
+Inspect or refresh the inventory with:
 
 `python3 scripts/agent_identity.py --root . --out agent-identity.json`
 

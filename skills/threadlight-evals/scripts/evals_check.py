@@ -87,7 +87,7 @@ TEXT_EXT = (
 )
 DATASET_EXT = (".json", ".jsonl", ".csv")
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".azure",
-             ".agentops", ".threadlight"}
+             ".agentops", ".threadlight", ".copilot-runtime"}
 MAX_BYTES = 512 * 1024
 GENERATED_FILES = {"docs/evals-report.md", "specs/evals-manifest.json"}
 
@@ -106,7 +106,17 @@ RULE_CALL = re.compile(r"evaluation_rules\s*\.\s*create_or_update\s*\(|evaluatio
 ONLINE_MARKERS = re.compile(r"create_agent_evaluation\s*\(", re.I)
 APP_INSIGHTS_MARKERS = re.compile(r"(app[_-]?insights|applicationinsights|connection[_-]?string|APPINSIGHTS)", re.I)
 AB_MARKERS = re.compile(r"(champion|challenger|baseline_vs|baseline[-_ ]?vs|A/B|ab[-_ ]?comparison)", re.I)
-ALERT_MARKERS = re.compile(r"(metricAlerts|Microsoft\.Insights/metricAlerts|alert|threshold breach|notify|notification|actionGroups)", re.I)
+# EVAL-104 accepts deployable alert artifacts only, never prose (B8): Azure Monitor
+# metric / log-search alert rules in Bicep, ARM, Terraform or az CLI, or a scheduled
+# eval workflow with a failure-notification step.
+ALERT_EXT = (".bicep", ".json", ".tf", ".sh", ".ps1", ".py")
+ALERT_RESOURCE = re.compile(
+    r"['\"]Microsoft\.Insights/(?:metricAlerts|scheduledQueryRules)(?:@[0-9a-z-]+)?['\"]"
+    r"|resource\s+\"azurerm_monitor_(?:metric_alert|scheduled_query_rules_alert(?:_v2)?)\""
+    r"|\baz\s+monitor\s+(?:metrics\s+alert|scheduled-query)\s+create\b", re.I)
+ALERT_PROSE_PREFIXES = ("docs/", "references/", "specs/")
+WORKFLOW_FAILURE_STEP = re.compile(r"^\s*-?\s*if:\s*\$?\{?\{?\s*failure\(\)", re.M)
+WORKFLOW_EVAL_RUN = re.compile(r"^\s*-?\s*(?:run|uses):.*\b(?:evals?|evaluation|evaluate)\b", re.I | re.M)
 EVAL_MARKERS = re.compile(r"\bevals?\b|evaluation|continuous[-_ ]?eval|pass[_-]?rate", re.I)
 DATE_IN_NAME = re.compile(r"(20\d{2})[-_](\d{2})[-_](\d{2})")
 
@@ -121,7 +131,7 @@ def _read(path: str) -> str:
         return ""
 
 
-def _walk(root: str):
+def _walk(root: str, exts: tuple[str, ...] = TEXT_EXT):
     if not os.path.isdir(root):
         return
     for base, dirs, files in os.walk(root):
@@ -134,7 +144,7 @@ def _walk(root: str):
                 continue
             if name == "agentops.yaml" or name.startswith("agentops-"):
                 continue
-            if name.endswith(TEXT_EXT):
+            if name.endswith(exts):
                 yield path
 
 
@@ -526,11 +536,18 @@ def _ab_comparison(root: str) -> str | None:
 
 
 def _alert(root: str) -> str | None:
-    for path in _walk(root) or []:
+    for path in _walk(root, ALERT_EXT) or []:
         rel = _rel(root, path)
+        if _under(rel, ALERT_PROSE_PREFIXES):
+            continue
         text = _read(path)
-        if ALERT_MARKERS.search(text) and EVAL_MARKERS.search(text):
-            return rel
+        if ALERT_RESOURCE.search(text) and EVAL_MARKERS.search(text):
+            return f"alert rule: {rel}"
+    workflows = os.path.join(root, ".github", "workflows")
+    for path in _walk(workflows, (".yml", ".yaml")) or []:
+        text = _read(path)
+        if WORKFLOW_EVAL_RUN.search(text) and WORKFLOW_FAILURE_STEP.search(text):
+            return f"workflow failure notification: {_rel(root, path)}"
     return None
 
 
@@ -785,7 +802,9 @@ def evaluate(root: str, freshness_days: int = 7, accept_legacy: bool = False) ->
         _cap(caps, "alert_wired", "pass", alert)
     else:
         _cap(caps, "alert_wired", "must-fix", None,
-             "wire an alert rule or workflow notification for eval threshold breach")
+             "commit a deployable eval alert: Microsoft.Insights/metricAlerts or scheduledQueryRules "
+             "(Bicep/ARM/Terraform/az CLI) on eval results, or a scheduled eval workflow with an "
+             "`if: failure()` notification step; prose in SPEC or docs does not count")
 
     pass_rate = _pass_rate_from_run(latest_path)
     min_rate = _threshold_value(root)

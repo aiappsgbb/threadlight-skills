@@ -7,7 +7,7 @@ description: >
   governance requiring deployed enforcement evidence. Not for deployment
   orchestration (threadlight-deploy) or general agent evaluations (microsoft-foundry).
 metadata:
-  version: "1.4.2"
+  version: "1.5.0"
 ---
 
 ## Presenter-ready consumer gate
@@ -430,6 +430,15 @@ For every entry in `deployment_manifest.channels[]`:
 | `email` / `webhook` | n/a (deferred — only logs presence) |
 
 A channel whose `service` is an `azure.ai.agent` service in `azure.yaml`, or in the manifest's own `deployment_manifest.services[]` when `azure.yaml` names the agent after the process (Foundry hosted agent, e.g. the Foundry playground), has no ACA ingress. It is recorded as `foundry_hosted_agent` when a `Microsoft.CognitiveServices/accounts/projects` resource is deployed; otherwise it is a gap. This is a presence check, not a conversational probe — prove the business case separately with `azd ai agent invoke` and the MCP server logs.
+
+Private profile (`networking: private` in `specs/deployment-posture.md`): a `web` or
+`teams` channel on the internal Container Apps environment resolves only inside the
+VNet. When the probe gets no HTTP answer at all (name resolution or connection
+failure), the channel is recorded as `not_reachable_from_here` with a note, not as a
+gap, and it is **not verified**: check it from the operator host, for example
+`python scripts/private/vnet_run.py run 'curl -fsS "https://$(azd env get-value WORKSPACE_FQDN)/health"'`.
+Any HTTP answer is judged as above. Run the rest of the check from the laptop; no
+catalog copy on the operator host is needed.
 
 ### Step 5 — scheduled-job cron correctness
 

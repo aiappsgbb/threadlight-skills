@@ -68,6 +68,9 @@ resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = if (enableKeyVault) {
     networkAcls: { defaultAction: 'Deny', bypass: 'AzureServices' }
     enableSoftDelete: true
     softDeleteRetentionInDays: 7
+    // Once on, purge protection can't be turned off; a deleted vault (and its name) stays held
+    // for the retention period: https://learn.microsoft.com/azure/key-vault/general/soft-delete-overview
+    enablePurgeProtection: true
   }
 }
 

@@ -130,6 +130,24 @@ param jumpboxSize string = 'Standard_B2s'
 @description('Create the free Azure Bastion Developer host for browser SSH (select regions only).')
 param bastionDeveloper bool = true
 
+@description('Region of the internal Container Apps environment (MCP server, workspace) only. Empty: location. Another region creates a peered ACA VNet there (modules/aca-region.bicep) linked to every privatelink zone; Foundry, models, ACR, data and telemetry stay in location. hooks/preprovision.sh sets ACA_LOCATION after its capacity probe, within the SPEC region policy (deploy failure mode F-24). Needs the VNet and zones this template creates (not landing-zone mode).')
+param acaLocation string = ''
+
+@description('Address space of the ACA VNet created when acaLocation is another region. Must not overlap vnetAddressPrefix.')
+param acaVnetAddressPrefix string = '10.43.0.0/16'
+
+@description('Guardrail on every model deployment. false: Microsoft.DefaultV2, the default safety policy, declared explicitly. true: a custom policy on DefaultV2 with document attack detection on, for grounded (RAG) pilots; Learn: "Document attack detection is off by default and must be enabled" (https://learn.microsoft.com/azure/foundry/guardrails/default-safety-policies).')
+param enableDocumentAttackDetection bool = false
+
+@description('Full mode: action group, App Insights metric alerts and (monthlyBudget > 0) a resource-group budget, from the production-ready recipes OBS-105, OBS-104 and COST-101 (modules/ops-alerts.bicep).')
+param enableOpsAlerts bool = false
+
+@description('enableOpsAlerts: the on-call mailbox (SPEC § 12 incident_owner).')
+param alertEmail string = ''
+
+@description('enableOpsAlerts: monthly budget for this resource group in the billing currency. 0: no budget.')
+param monthlyBudget int = 0
+
 var token = uniqueString(subscription().id, resourceGroup().id, environmentName)
 var allTags = union(tags, { 'azd-env-name': environmentName })
 // Network: created here, or a landing-zone VNet the platform team vended.
@@ -150,6 +168,13 @@ var coreZones = [
 ]
 var zoneId = toObject(coreZones, z => z, z => resourceId(zoneRg, 'Microsoft.Network/privateDnsZones', z))
 var acrPrefixes = empty(acrBuildAllowedPrefixes) ? [] : split(acrBuildAllowedPrefixes, ',')
+// Container Apps environment in another region (acaLocation). Only with the VNet and zones created here.
+var acaCross = !empty(acaLocation) && toLower(acaLocation) != toLower(location) && !landingZone && empty(dnsZonesResourceGroup)
+var caeLocation = acaCross ? toLower(acaLocation) : location
+var acaVnetId = resourceId('Microsoft.Network/virtualNetworks', 'vnet-aca-${token}')
+var dataZones = concat(enableAiSearch ? [ 'privatelink.search.windows.net' ] : [],
+  enableStorage ? [ 'privatelink.blob.${environment().suffixes.storage}' ] : [],
+  enableKeyVault ? [ 'privatelink.vaultcore.azure.net' ] : [])
 
 // Role definition GUIDs (pinned)
 var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
@@ -274,19 +299,34 @@ resource uamiAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 }
 
 // ------------------------------------------------------------ MCP (internal) --
+module acaRegion 'modules/aca-region.bicep' = if (acaCross) {
+  name: 'aca-region-${token}'
+  params: {
+    location: caeLocation
+    token: token
+    tags: allTags
+    primaryVnetName: 'vnet-${token}'
+    zoneNames: concat(coreZones, dataZones)
+    addressPrefix: acaVnetAddressPrefix
+  }
+  dependsOn: [ network, dataServices ]
+}
+
 resource cae 'Microsoft.App/managedEnvironments@2024-03-01' = {
-  name: 'cae-${token}'
-  location: location
+  // A failed environment keeps its name and region: retrying it in another
+  // region under the same name fails validation, so a moved one has the region in its name.
+  name: acaCross ? 'cae-${caeLocation}-${token}' : 'cae-${token}'
+  location: caeLocation
   tags: allTags
   properties: {
-    vnetConfiguration: { internal: true, infrastructureSubnetId: acaSubnetId }
+    vnetConfiguration: { internal: true, infrastructureSubnetId: acaCross ? '${acaVnetId}/subnets/snet-aca' : acaSubnetId }
     workloadProfiles: [ { name: 'Consumption', workloadProfileType: 'Consumption' } ]
     appLogsConfiguration: {
       destination: 'log-analytics'
       logAnalyticsConfiguration: { customerId: law.properties.customerId, sharedKey: law.listKeys().primarySharedKey }
     }
   }
-  dependsOn: [ network, lzZones ]
+  dependsOn: [ network, lzZones, acaRegion ]
 }
 
 module caeDns 'modules/aca-dns.bicep' = {
@@ -296,6 +336,7 @@ module caeDns 'modules/aca-dns.bicep' = {
     staticIp: cae.properties.staticIp
     vnetId: vnetId
     extraLinkVnetId: dnsZoneLinkVnetId
+    acaVnetId: acaCross ? acaVnetId : ''
     token: token
     tags: allTags
   }
@@ -303,7 +344,7 @@ module caeDns 'modules/aca-dns.bicep' = {
 
 resource mcp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'ca-mcp-${token}'
-  location: location
+  location: caeLocation
   tags: union(allTags, { 'azd-service-name': 'mcp' })
   identity: { type: 'UserAssigned', userAssignedIdentities: { '${uami.id}': {} } }
   dependsOn: [ uamiAcrPull, acrPe ]
@@ -392,6 +433,34 @@ resource projectCapabilityHost 'Microsoft.CognitiveServices/accounts/projects/ca
   properties: { capabilityHostKind: 'Agents' }
 }
 
+// Learn sample (custom content filter in Bicep): https://learn.microsoft.com/azure/foundry-classic/foundry-models/how-to/configure-content-filters?pivots=programming-language-bicep
+// The DefaultV2 text controls plus document attack detection ('Indirect Attack').
+resource groundedPolicy 'Microsoft.CognitiveServices/accounts/raiPolicies@2025-10-01-preview' = if (enableDocumentAttackDetection) {
+  parent: account
+  name: 'threadlight-grounded'
+  properties: {
+    mode: 'Blocking'
+    basePolicyName: 'Microsoft.DefaultV2'
+    contentFilters: [
+      { name: 'Hate', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Sexual', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Violence', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Selfharm', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Jailbreak', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Indirect Attack', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Hate', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+      { name: 'Sexual', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+      { name: 'Violence', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+      { name: 'Selfharm', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+      { name: 'Protected Material Text', blocking: true, enabled: true, source: 'Completion' }
+      { name: 'Protected Material Code', blocking: false, enabled: true, source: 'Completion' }
+    ]
+  }
+  dependsOn: [ project ]
+}
+
+var raiPolicyName = enableDocumentAttackDetection ? 'threadlight-grounded' : 'Microsoft.DefaultV2'
+
 var useRouter = modelStrategy == 'router-subset'
 var fixedModel = { name: modelName, version: modelVersion }
 // Dedupe by name: when the fixed baseline is a subset member, the subset entry
@@ -408,8 +477,8 @@ resource modelDeployments 'Microsoft.CognitiveServices/accounts/deployments@2025
   parent: account
   name: m.name
   sku: { name: modelSku, capacity: modelCapacity }
-  properties: { model: { format: 'OpenAI', name: m.name, version: m.version } }
-  dependsOn: [ project ]
+  properties: { model: { format: 'OpenAI', name: m.name, version: m.version }, raiPolicyName: raiPolicyName }
+  dependsOn: [ project, groundedPolicy ]
 }]
 
 // Learn: https://learn.microsoft.com/azure/foundry/openai/how-to/model-router-configure
@@ -419,6 +488,8 @@ resource router 'Microsoft.CognitiveServices/accounts/deployments@2025-10-01-pre
   sku: { name: modelSku, capacity: routerCapacity }
   properties: {
     model: { format: 'OpenAI', name: 'model-router', version: routerVersion }
+    // The router's guardrail applies to all traffic it routes (Learn: model-router-configure).
+    raiPolicyName: raiPolicyName
     routing: {
       mode: routerMode
       models: [for m in routerSubset: { format: 'OpenAI', name: m.name, version: m.version }]
@@ -538,6 +609,18 @@ module operator 'modules/jumpbox.bicep' = if (!empty(jumpboxSshPublicKey)) {
   dependsOn: [ project ]
 }
 
+// ------------------------------------------------------------ alerts (Full) --
+module opsAlerts 'modules/ops-alerts.bicep' = if (enableOpsAlerts) {
+  name: 'alerts-${token}'
+  params: {
+    token: token
+    tags: allTags
+    appInsightsId: appi.id
+    alertEmail: alertEmail
+    monthlyBudget: monthlyBudget
+  }
+}
+
 // The App Insights and container-registry project connections are created by
 // hooks (postprovision.sh, acr-connection.sh), not here: in eastus2 every
 // Foundry connection write returned 500 although the service saved it, and
@@ -561,6 +644,7 @@ output AZURE_CONTAINER_REGISTRY_ENDPOINT string = acr.properties.loginServer
 output AZURE_CONTAINER_REGISTRY_RESOURCE_ID string = acr.id
 output MCP_SERVER_FQDN string = mcp.properties.configuration.ingress.fqdn
 output MCP_CONTAINER_APP_NAME string = mcp.name
+output MCP_LOCATION string = caeLocation
 output MCP_IDENTITY_PRINCIPAL_ID string = uami.properties.principalId
 output APPLICATIONINSIGHTS_CONNECTION_STRING string = appi.properties.ConnectionString
 output APPLICATIONINSIGHTS_RESOURCE_ID string = appi.id

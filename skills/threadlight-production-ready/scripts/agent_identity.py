@@ -88,12 +88,26 @@ class IdentitySubject:
 # File collection
 # --------------------------------------------------------------------------
 
+def is_catalog_copy(rel: Path) -> bool:
+    """A vendored copy of the Threadlight catalog inside a project (`.tlcat/`,
+    `skills/threadlight-*`, `skills/_shared`). Its sample identities and
+    credentials are catalog code, not the project's agent identity (B6)."""
+    parts = rel.parts
+    if ".tlcat" in parts:
+        return True
+    for a, b in zip(parts, parts[1:]):
+        if a == "skills" and (b.startswith("threadlight-") or b == "_shared"):
+            return True
+    return False
+
+
 def _iter_files(root: Path, *patterns: str):
     for pat in patterns:
         for p in sorted(root.glob(pat)):
             if not p.is_file():
                 continue
-            if any(part in _SKIP_DIRS for part in p.relative_to(root).parts):
+            rel = p.relative_to(root)
+            if any(part in _SKIP_DIRS for part in rel.parts) or is_catalog_copy(rel):
                 continue
             yield p
 
@@ -279,11 +293,85 @@ def discover(root) -> list[IdentitySubject]:
 # Scope-signal discovery (repo-level: role assignments + Graph permissions)
 # --------------------------------------------------------------------------
 
+
+# A privileged assignment kept on purpose carries this prefix in its role
+# assignment `description` (C2, gap review 2026-12): a declared exception is
+# reported, not a must-fix. The reason follows the prefix.
+DECLARED_EXCEPTION_PREFIX = "threadlight-declared-exception:"
+_BICEP_ROLE_RE = re.compile(
+    r"resource\s+\w+\s+'Microsoft\.Authorization/roleAssignments@[^']*'\s*=[^{]*\{", re.I)
+
+
+def _bicep_vars(text: str) -> dict[str, str]:
+    return {m.group(1): m.group(2) for m in
+            re.finditer(r"^\s*var\s+(\w+)\s*=\s*'([^']*)'", text, re.M)}
+
+
+def declared_exception_reason(description) -> str | None:
+    """The declared reason when `description` carries the exception prefix."""
+    if not isinstance(description, str):
+        return None
+    text = description.strip()
+    if not text.lower().startswith(DECLARED_EXCEPTION_PREFIX):
+        return None
+    return text[len(DECLARED_EXCEPTION_PREFIX):].strip() or "(no reason given)"
+
+
+def _bicep_declared_exceptions(rel: str, text: str) -> tuple[str, list[dict]]:
+    """Return (text without declared-exception role blocks, exceptions)."""
+    variables = _bicep_vars(text)
+    exceptions: list[dict] = []
+    spans: list[tuple[int, int]] = []
+    used_vars: set[str] = set()
+    for mm in _BICEP_ROLE_RE.finditer(text):
+        block = _slice_block(text, mm.end() - 1)
+        dm = re.search(r"\bdescription\s*:\s*(?:'([^']*)'|(\w+))", block)
+        if not dm:
+            continue
+        desc = dm.group(1) if dm.group(1) is not None else variables.get(dm.group(2) or "")
+        reason = declared_exception_reason(desc)
+        if reason is None:
+            continue
+        low = block.lower()
+        roles = [label for guid, label in PRIVILEGED_ROLES.items() if guid in low]
+        for name, value in variables.items():
+            if re.search(rf"\b{re.escape(name)}\b", block):
+                for guid, label in PRIVILEGED_ROLES.items():
+                    if guid in value.lower():
+                        roles.append(label)
+                        used_vars.add(name)
+        if not roles:
+            continue
+        # The block starts at the header's opening brace, not at `resource`.
+        spans.append((mm.start(), mm.end() - 1 + len(block)))
+        for label in sorted(set(roles)):
+            exceptions.append({"role": label, "reason": reason, "declared_in": rel})
+    if not spans:
+        return text, []
+    masked = text
+    for start, end in sorted(spans, reverse=True):
+        masked = masked[:start] + masked[end:]
+    for name in used_vars:
+        if not re.search(rf"\b{re.escape(name)}\b",
+                         re.sub(rf"^\s*var\s+{re.escape(name)}\s*=.*$", "", masked, flags=re.M)):
+            masked = re.sub(rf"^\s*var\s+{re.escape(name)}\s*=.*$", "", masked, flags=re.M)
+    return masked, exceptions
+
+
 def _scope_signals(root: Path, has_uami: bool) -> dict:
     offenders: set[str] = set()
+    exceptions: list[dict] = []
     workload_roles = 0
     any_role = False
-    texts = _identity_texts(root)
+    texts = []
+    for rel, text in _identity_texts(root):
+        if not rel.endswith(".json"):
+            text, declared = _bicep_declared_exceptions(rel, text)
+            exceptions.extend(declared)
+            if declared:
+                any_role = True
+                workload_roles += len(declared)
+        texts.append((rel, text))
     for rel, text in texts:
         if rel.endswith(".json"):
             try:
@@ -307,9 +395,13 @@ def _scope_signals(root: Path, has_uami: bool) -> dict:
                 if not workload:
                     continue
                 workload_roles += 1
+                reason = declared_exception_reason(props.get("description"))
                 for guid, label in PRIVILEGED_ROLES.items():
                     if guid in rdid:
-                        offenders.add(f"{label} role assignment")
+                        if reason is not None:
+                            exceptions.append({"role": label, "reason": reason, "declared_in": rel})
+                        else:
+                            offenders.add(f"{label} role assignment")
     # Text-level scan across bicep + ARM for Graph wildcard permissions and
     # privileged role GUIDs declared in Bicep.
     joined = "\n".join(t for _r, t in texts)
@@ -325,8 +417,9 @@ def _scope_signals(root: Path, has_uami: bool) -> dict:
                     offenders.add(f"{label} role assignment")
                     any_role = True
                     workload_roles += 1
+    unique = {(e["role"], e["reason"], e["declared_in"]): e for e in exceptions}
     return {"offenders": sorted(offenders), "workload_roles": workload_roles,
-            "any_role": any_role}
+            "any_role": any_role, "declared_exceptions": list(unique.values())}
 
 
 # --------------------------------------------------------------------------
@@ -393,6 +486,8 @@ def _subject_status(s: IdentitySubject) -> dict:
 def _scope_status(subjects: list, scope: dict) -> str:
     if scope["offenders"]:
         return "must-fix"
+    if scope.get("declared_exceptions"):
+        return "should-fix"
     if scope["workload_roles"] > 0 or scope["any_role"]:
         return "pass"
     return "should-fix"
@@ -430,9 +525,16 @@ def check(subjects: list, scope: dict) -> list[dict]:
     findings = []
     for fid in IAM_IDS:
         if fid == "IAM-008":
+            detail = _detail_for(fid, scope["offenders"])
+            declared = scope.get("declared_exceptions") or []
+            if declared:
+                listed = "; ".join(f"{e['role']} ({e['declared_in']}): {e['reason']}" for e in declared)
+                note = ("Declared exception(s) accepted, reported not must-fix — "
+                        f"re-review before production: {listed}")
+                detail = note if not scope["offenders"] else f"{detail}. {note}"
             findings.append({
                 "id": fid, "title": _IAM_TITLES[fid], "status": scope_st,
-                "detail": _detail_for(fid, scope["offenders"]),
+                "detail": detail,
                 "offenders": list(scope["offenders"])})
             continue
         statuses = [st[fid] for _s, st in per]
@@ -471,6 +573,7 @@ def build_identity_bom(subjects: list, scope: dict) -> dict:
             "secret_based": len(subjects) - passwordless,
             "owned": sum(1 for s in subjects if s.owner),
             "over_privileged": len(scope["offenders"]),
+            "declared_exceptions": len(scope.get("declared_exceptions") or []),
             "must_fix": 0,
             "should_fix": 0,
         },
@@ -486,6 +589,7 @@ def assess(root, governance_path=None) -> tuple[dict, list[dict]]:
     scope = _scope_signals(root, has_uami)
     findings = check(subjects, scope)
     bom = build_identity_bom(subjects, scope)
+    bom["declared_exceptions"] = list(scope.get("declared_exceptions") or [])
     bom["summary"]["must_fix"] = sum(1 for f in findings if f["status"] == "must-fix")
     bom["summary"]["should_fix"] = sum(1 for f in findings if f["status"] == "should-fix")
     scope_st = _scope_status(subjects, scope)

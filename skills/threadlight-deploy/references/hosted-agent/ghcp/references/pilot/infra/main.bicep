@@ -73,6 +73,21 @@ param modelSku string = 'GlobalStandard'
 @description('GlobalStandard pay-as-you-go capacity in thousands of TPM (billed per token, not reserved). The GHCP runtime bursts ~10 calls of ~8K tokens per case; 50 or less returned 429 in live runs.')
 param modelCapacity int = 300
 
+@description('Guardrail on every model deployment. false: Microsoft.DefaultV2, the default safety policy, declared explicitly. true: a custom policy on DefaultV2 with document attack detection on, for grounded (RAG) pilots; Learn: "Document attack detection is off by default and must be enabled" (https://learn.microsoft.com/azure/foundry/guardrails/default-safety-policies).')
+param enableDocumentAttackDetection bool = false
+
+@description('Full mode: action group, App Insights metric alerts and (monthlyBudget > 0) a resource-group budget, from the production-ready recipes OBS-105, OBS-104 and COST-101 (declared below; the private profile uses modules/ops-alerts.bicep).')
+param enableOpsAlerts bool = false
+
+@description('enableOpsAlerts: the on-call mailbox (SPEC § 12 incident_owner).')
+param alertEmail string = ''
+
+@description('enableOpsAlerts: monthly budget for this resource group in the billing currency. 0: no budget.')
+param monthlyBudget int = 0
+
+@description('Budget start: the first day of a month. Defaults to the current month.')
+param budgetStartDate string = utcNow('yyyy-MM-01')
+
 var token = uniqueString(subscription().id, resourceGroup().id, environmentName)
 var allTags = union(tags, { 'azd-env-name': environmentName })
 
@@ -192,6 +207,34 @@ resource project 'Microsoft.CognitiveServices/accounts/projects@2025-04-01-previ
 // (https://learn.microsoft.com/azure/foundry/agents/how-to/migrate-hosted-agent-preview).
 // Create capability hosts only for a bring-your-own-resources (standard) setup.
 
+// Learn sample (custom content filter in Bicep): https://learn.microsoft.com/azure/foundry-classic/foundry-models/how-to/configure-content-filters?pivots=programming-language-bicep
+// The DefaultV2 text controls plus document attack detection ('Indirect Attack').
+resource groundedPolicy 'Microsoft.CognitiveServices/accounts/raiPolicies@2025-10-01-preview' = if (enableDocumentAttackDetection) {
+  parent: account
+  name: 'threadlight-grounded'
+  properties: {
+    mode: 'Blocking'
+    basePolicyName: 'Microsoft.DefaultV2'
+    contentFilters: [
+      { name: 'Hate', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Sexual', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Violence', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Selfharm', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Jailbreak', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Indirect Attack', blocking: true, enabled: true, source: 'Prompt' }
+      { name: 'Hate', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+      { name: 'Sexual', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+      { name: 'Violence', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+      { name: 'Selfharm', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+      { name: 'Protected Material Text', blocking: true, enabled: true, source: 'Completion' }
+      { name: 'Protected Material Code', blocking: false, enabled: true, source: 'Completion' }
+    ]
+  }
+  dependsOn: [ project ]
+}
+
+var raiPolicyName = enableDocumentAttackDetection ? 'threadlight-grounded' : 'Microsoft.DefaultV2'
+
 var useRouter = modelStrategy == 'router-subset'
 var fixedModel = { name: modelName, version: modelVersion }
 // Dedupe by name: when the fixed baseline is a subset member, the subset entry
@@ -208,8 +251,8 @@ resource modelDeployments 'Microsoft.CognitiveServices/accounts/deployments@2025
   parent: account
   name: m.name
   sku: { name: modelSku, capacity: modelCapacity }
-  properties: { model: { format: 'OpenAI', name: m.name, version: m.version } }
-  dependsOn: [ project ]
+  properties: { model: { format: 'OpenAI', name: m.name, version: m.version }, raiPolicyName: raiPolicyName }
+  dependsOn: [ project, groundedPolicy ]
 }]
 
 // Learn: https://learn.microsoft.com/azure/foundry/openai/how-to/model-router-configure
@@ -219,12 +262,111 @@ resource router 'Microsoft.CognitiveServices/accounts/deployments@2025-10-01-pre
   sku: { name: modelSku, capacity: routerCapacity }
   properties: {
     model: { format: 'OpenAI', name: 'model-router', version: routerVersion }
+    // The router's guardrail applies to all traffic it routes (Learn: model-router-configure).
+    raiPolicyName: raiPolicyName
     routing: {
       mode: routerMode
       models: [for m in routerSubset: { format: 'OpenAI', name: m.name, version: m.version }]
     }
   }
   dependsOn: [ modelDeployments ]
+}
+
+// ------------------------------------------------------------ alerts (Full) --
+// Same resources as the private profile's modules/ops-alerts.bicep (recipes OBS-105,
+// OBS-104, COST-101). Metric names: https://learn.microsoft.com/azure/azure-monitor/reference/supported-metrics/microsoft-insights-components-metrics
+// Thresholds are pilot starting points: set them from SPEC § 12 (sla) before production.
+resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = if (enableOpsAlerts) {
+  name: 'ag-${token}'
+  location: 'global'
+  tags: allTags
+  properties: {
+    groupShortName: 'threadlight'
+    enabled: true
+    emailReceivers: [ { name: 'on-call', emailAddress: alertEmail, useCommonAlertSchema: true } ]
+  }
+}
+
+resource failedRequests 'Microsoft.Insights/metricAlerts@2018-03-01' = if (enableOpsAlerts) {
+  name: 'alert-failed-requests-${token}'
+  location: 'global'
+  tags: allTags
+  properties: {
+    description: 'Failed requests (HTTP >= 400 except 401) in the last 5 minutes'
+    severity: 1
+    enabled: true
+    scopes: [ appi.id ]
+    evaluationFrequency: 'PT5M'
+    windowSize: 'PT5M'
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
+      allOf: [ {
+        criterionType: 'StaticThresholdCriterion'
+        name: 'failed'
+        metricNamespace: 'microsoft.insights/components'
+        metricName: 'requests/failed'
+        operator: 'GreaterThanOrEqual'
+        threshold: 5
+        timeAggregation: 'Count'
+      } ]
+    }
+    actions: [ { actionGroupId: actionGroup.id } ]
+  }
+}
+
+resource slowRequests 'Microsoft.Insights/metricAlerts@2018-03-01' = if (enableOpsAlerts) {
+  name: 'alert-response-time-${token}'
+  location: 'global'
+  tags: allTags
+  properties: {
+    description: 'Average server response time over 5 minutes'
+    severity: 2
+    enabled: true
+    scopes: [ appi.id ]
+    evaluationFrequency: 'PT5M'
+    windowSize: 'PT5M'
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
+      allOf: [ {
+        criterionType: 'StaticThresholdCriterion'
+        name: 'duration'
+        metricNamespace: 'microsoft.insights/components'
+        metricName: 'requests/duration'
+        operator: 'GreaterThan'
+        threshold: 30000
+        timeAggregation: 'Average'
+      } ]
+    }
+    actions: [ { actionGroupId: actionGroup.id } ]
+  }
+}
+
+resource budget 'Microsoft.Consumption/budgets@2023-11-01' = if (enableOpsAlerts && monthlyBudget > 0) {
+  name: 'budget-${token}'
+  properties: {
+    category: 'Cost'
+    amount: monthlyBudget
+    timeGrain: 'Monthly'
+    timePeriod: { startDate: budgetStartDate }
+    notifications: {
+      actual80: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 80
+        thresholdType: 'Actual'
+        contactEmails: [ alertEmail ]
+        contactGroups: [ actionGroup.id ]
+      }
+      forecast100: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 100
+        thresholdType: 'Forecasted'
+        contactEmails: [ alertEmail ]
+        contactGroups: [ actionGroup.id ]
+      }
+    }
+  }
 }
 
 // F-06: the project identity pulls the hosted-agent image from ACR.

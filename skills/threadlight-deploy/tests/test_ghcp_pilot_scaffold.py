@@ -237,6 +237,41 @@ def test_postdeploy_adds_foundry_user_only_behind_an_external_gateway(tmp_path):
     assert all("/projects/" not in c for c in external), "account scope only"
 
 
+def _postdeploy_without_agent(tmp_path, azd_command):
+    """postdeploy where `azd ai agent show` finds no agent, triggered by ``azd_command``."""
+    import os, subprocess
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True)
+    calls = tmp_path / "calls.txt"
+    (bin_dir / "azd").write_text(f"#!/bin/sh\necho \"azd $*\" >> {calls}\nexit 1\n")
+    (bin_dir / "az").write_text(f"#!/bin/sh\necho \"az $*\" >> {calls}\n")
+    (bin_dir / "sleep").write_text("#!/bin/sh\nexit 0\n")
+    for f in bin_dir.iterdir():
+        f.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}",
+           "AZURE_AI_PROJECT_ID": "/subscriptions/s/resourceGroups/r/providers/Microsoft.CognitiveServices/accounts/a/projects/p",
+           "AZURE_AI_PROJECT_ENDPOINT": "https://a.services.ai.azure.com/api/projects/p",
+           "THREADLIGHT_AGENT_NAME": "agent-x", "THREADLIGHT_AZD_COMMAND": azd_command}
+    done = subprocess.run(["sh", str(PILOT / "hooks" / "postdeploy.sh")], env=env, capture_output=True, text=True)
+    return done, (calls.read_text() if calls.exists() else "")
+
+
+def test_postdeploy_skips_the_agent_grant_on_a_service_only_deploy(tmp_path):
+    # Gap review A8 (2026-12): `azd deploy workspace` ran the project postdeploy hook,
+    # which exited 1 with "agent identity ... not found" although the agent was not deployed.
+    for command in ("azd deploy workspace", "/usr/local/bin/azd deploy mcp workspace -e dev --no-prompt"):
+        done, calls = _postdeploy_without_agent(tmp_path / str(len(command)), command)
+        assert done.returncode == 0, done.stderr
+        assert "not part of this deploy" in done.stdout + done.stderr
+        assert "role assignment" not in calls and "AGENT_FQDN" not in calls
+
+
+def test_postdeploy_still_fails_when_the_deployed_agent_has_no_identity(tmp_path):
+    for i, command in enumerate(("azd deploy", "azd deploy agent-x", "azd deploy --all", "azd up", "")):
+        done, _ = _postdeploy_without_agent(tmp_path / f"c{i}", command)
+        assert done.returncode == 1 and "agent identity for agent-x not found" in done.stderr, command
+
+
 # --- #218: router-ready, evidence-gated model configuration ---------------------
 
 ROUTER_SUBSET = (("gpt-6-luna", "2026-09-22"), ("gpt-6.1-terra", "2026-10-26"),
@@ -316,3 +351,14 @@ def test_pilot_parameters_map_model_sku():
     for name in ("infra", "infra-private"):
         params = json.loads(read(PILOT / name / "main.parameters.json"))["parameters"]
         assert params["modelSku"]["value"] == "${AZURE_AI_MODEL_SKU=GlobalStandard}", name
+
+
+def test_citadel_handoff_follows_the_copilot_sdk_model_route():
+    # Gap review A1 (lot L2): a Copilot SDK hosted agent calls its model endpoint directly,
+    # so the Option B Foundry connection is never resolved; the handoff must not impose it.
+    from deploy_skill_corpus import read_reference
+    text = read_reference("citadel-handoff.md")
+    step3 = text[text.index("3. threadlight-citadel-spoke produces"):text.index("4. Redeploy agent")]
+    assert "use Option B — Foundry Connection — NOT Option A" not in step3
+    assert "copilot_sdk_model_route" in step3 and "switch-to-maf" in step3
+    assert "declared-alternative-route" in step3 and "stop" in step3.lower()

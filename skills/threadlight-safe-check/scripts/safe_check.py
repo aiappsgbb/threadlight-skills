@@ -1332,9 +1332,11 @@ def phase_postdeploy(manifest_path: Path, out_path: Path,
             if ch_type in ("web", "teams"):
                 gaps.append(f"channel {ch_name!r} ({ch_type}): no matching ACA")
         elif ch_type == "web":
-            result["status"] = _probe_web(target["fqdn"], gaps, ch_name)
+            result["status"] = _probe_web(target["fqdn"], gaps, ch_name, private=posture == "private")
         elif ch_type == "teams":
-            result["status"] = _probe_teams(target["fqdn"], gaps, ch_name)
+            result["status"] = _probe_teams(target["fqdn"], gaps, ch_name, private=posture == "private")
+        if result["status"] == NOT_REACHABLE_FROM_HERE:
+            result["note"] = PRIVATE_CHANNEL_NOTE
         channel_results.append(result)
 
     job_results: list[dict[str, Any]] = []
@@ -1433,7 +1435,22 @@ def phase_postdeploy(manifest_path: Path, out_path: Path,
     return _emit(out_path, gaps)
 
 
-def _probe_web(fqdn: str, gaps: list[str], name: str) -> str:
+# Private profile: a channel on an internal Container Apps environment resolves only
+# inside the VNet. A connection failure from outside is expected, not a channel gap;
+# the channel is then verified from the operator host (private-profile.md "Run order").
+NOT_REACHABLE_FROM_HERE = "not_reachable_from_here"
+PRIVATE_CHANNEL_NOTE = ("private channel: not reachable from this machine and not verified here; check it "
+                        "from inside the VNet, e.g. python scripts/private/vnet_run.py run "
+                        "'curl -fsS https://<channel fqdn>/'")
+
+
+def _unreachable(exc: Exception) -> bool:
+    """Name resolution or connection failure (no HTTP answer at all)."""
+    reason = getattr(exc, "reason", exc)
+    return isinstance(reason, OSError) and not isinstance(exc, urllib.error.HTTPError)
+
+
+def _probe_web(fqdn: str, gaps: list[str], name: str, private: bool = False) -> str:
     if not fqdn:
         gaps.append(f"channel {name!r}: ACA has no fqdn")
         return "no_fqdn"
@@ -1447,11 +1464,13 @@ def _probe_web(fqdn: str, gaps: list[str], name: str) -> str:
         gaps.append(f"channel {name!r}: HTTP {e.code} on GET /")
         return f"HTTP_{e.code}"
     except Exception as e:
+        if private and _unreachable(e):
+            return NOT_REACHABLE_FROM_HERE
         gaps.append(f"channel {name!r}: web probe failed: {e}")
         return "ERROR"
 
 
-def _probe_teams(fqdn: str, gaps: list[str], name: str) -> str:
+def _probe_teams(fqdn: str, gaps: list[str], name: str, private: bool = False) -> str:
     """Bot is healthy when POST /api/messages returns 401 + JWT-rejection
     body (microsoft-agents SDK middleware alive)."""
     if not fqdn:
@@ -1474,6 +1493,8 @@ def _probe_teams(fqdn: str, gaps: list[str], name: str) -> str:
         gaps.append(f"channel {name!r}: bot returned HTTP {e.code}")
         return f"HTTP_{e.code}"
     except Exception as e:
+        if private and _unreachable(e):
+            return NOT_REACHABLE_FROM_HERE
         gaps.append(f"channel {name!r}: bot probe failed: {e}")
         return "ERROR"
 

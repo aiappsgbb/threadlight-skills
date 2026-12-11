@@ -23,6 +23,17 @@
 | `SEC-006` | Rotation policy declared somewhere (KV rotation policy resource, or `docs/secrets-rotation.md`, or SPEC § 12 references it) | `should-fix` if absent |
 | `SEC-007` | Container images pull credentials via managed identity (no `imagePullSecret` referencing a KV secret value) | `should-fix` if found |
 
+**Keyless designs.** When the deployed graph has no Key Vault, no literal secret or secret
+reference exists in code/infra, and the design is keyless (`disableLocalAuth: true` in the graph or
+SPEC says keyless), the Key Vault checks (SEC-001, SEC-005, SEC-006 static; SEC-101..106 live) are
+`not-applicable`. ARM `condition` is honoured: a vault behind `if (enableKeyVault)` with the
+parameter false is not counted as deployed; an enabled vault is still checked.
+
+**SEC-007** reads only `.azure/**/.env` files committed to git (`git ls-files`); a git-ignored
+`.azure/` is not in the repo. An Application Insights connection string is not a credential
+("Ikey unique identifiers aren't security tokens or security keys",
+https://learn.microsoft.com/azure/azure-monitor/app/connection-strings) and is not matched.
+
 ### Live (tier 4 — `Key Vault Reader` control plane)
 
 > **The skill NEVER reads secret values, even with sufficient permission.**

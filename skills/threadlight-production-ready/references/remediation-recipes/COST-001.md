@@ -1,22 +1,31 @@
 ---
 kind: repo-edit
-summary: Add pricing plan section to SPEC (§10)
-target_file: docs/SPEC.md
+summary: Declare the pricing plan (PAYG / PTU / mixed) in the SPEC
+target_file: specs/SPEC.md
 edit_type: insert
 ---
 
 ## Target file
 
-`docs/SPEC.md` (or the canonical SPEC location; search for `## § 10` or `## 10.` if path differs).
+`specs/SPEC.md` (the design template's SPEC). In the template, § 10 is
+"Trigger & Run Model" and the cost model is § 14 Value Model; the pricing plan
+is the deployment type on the § 7b `Capacity (TPM)` line.
 
 ## Edit type
 
-`insert` — append a new cost section to the SPEC if § 10 is missing; expand if empty.
+`insert` — fill the § 7b `Capacity (TPM)` line (or add a `pricing_plan:` line); older SPECs may instead carry a `## 10 Cost` section.
 
 ## Edit recipe
 
-1. Locate the SPEC file (commonly `docs/SPEC.md` or `specs/SPEC.md`).
-2. If `## § 10 — Cost` (or `## 10 Cost`, `## 10 Pricing`, etc.) is absent, add this section after § 9:
+1. Locate the SPEC file (commonly `specs/SPEC.md`).
+2. In § 7b, replace the template's `e.g.` text with the chosen deployment type,
+   for example `- **Capacity (TPM)**: \`300K\` GlobalStandard per model deployment`.
+   `GlobalStandard` / `DataZoneStandard` / `Standard` are pay-per-token (PAYG);
+   `GlobalProvisioned` / `DataZoneProvisioned` / `ProvisionedManaged` are PTU
+   (https://learn.microsoft.com/azure/foundry/foundry-models/concepts/deployment-types).
+   Keep budget and baseline in § 14 Value Model.
+3. For a SPEC that does not follow the template, a cost section such as the one
+   below also satisfies COST-001:
 
 ```markdown
 ## § 10 — Cost & Capacity Planning
@@ -53,7 +62,7 @@ If PTU capacity is exceeded: <switch to PAYG | reject request | queue and retry>
 - **Projection source:** <e.g., paygo-ptu-cost-analyzer, manual load testing>
 ```
 
-3. Fill in:
+4. Fill in:
    - The chosen plan (PAYG, PTU, or Mixed)
    - PTU capacity per region (if applicable)
    - Budget cap in local currency
@@ -64,5 +73,5 @@ If PTU capacity is exceeded: <switch to PAYG | reject request | queue and retry>
 Re-run threadlight: `python3 scripts/production_ready.py --target-rg <RG> --target-sub <SUB>`.
 
 COST-001 should flip from `fail` to `pass` once:
-- SPEC file contains a section matching `## § 10`, `## 10.`, `## 10 Cost`, or `## 10 Pricing` (case-insensitive).
-- Section is non-empty and declares a pricing plan.
+- the § 7b `Capacity (TPM)` line names a deployment type (not the `e.g.` placeholder), or
+- a `pricing_plan:` / `Selected plan:` line, or a `## 10 Cost` / `## 10 Pricing` section, declares PAYG, PTU or mixed.

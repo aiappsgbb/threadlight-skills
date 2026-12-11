@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -229,6 +230,29 @@ def test_vnet_run_sync_keeps_evidence_recorded_on_the_host(private):
     assert "--keep-newer-files" in (private / "scripts" / "private" / "vnet_run.py").read_text()
 
 
+def test_vnet_run_sync_merges_host_only_agent_and_service_keys(private, tmp_path):
+    # Gap review A9 (2026-12): sync replaced the host's azd env with the laptop copy and
+    # dropped the AGENT_* values `azd deploy` wrote on the host; the next postdeploy failed.
+    vr = _vnet_run(private)
+    laptop = 'AZURE_ENV_NAME="dev"\nSERVICE_MCP_NAME="laptop"\n'
+    host = ('AZURE_ENV_NAME="dev"\nAGENT_RETURNS_NAME="returns"\nSERVICE_MCP_NAME="host"\n'
+            'SERVICE_RETURNS_VERSION="3"\nHOST_ONLY_OTHER="x"\n')
+    merged = vr.merge_host_env(laptop, host)
+    assert 'AGENT_RETURNS_NAME="returns"' in merged and 'SERVICE_RETURNS_VERSION="3"' in merged
+    assert 'SERVICE_MCP_NAME="laptop"' in merged and 'SERVICE_MCP_NAME="host"' not in merged
+    assert "HOST_ONLY_OTHER" not in merged and merged.startswith(laptop)
+    script = vr.build_sync_script("/opt/threadlight/p.tgz", "/opt/threadlight/p")
+    backup, extract, merge = (script.index(s) for s in (".threadlight/env-host", "tar ", "merge-env"))
+    assert backup < extract < merge
+    env_file, saved = tmp_path / ".env", tmp_path / "host.env"
+    env_file.write_text(laptop)
+    saved.write_text(host)
+    done = subprocess.run([sys.executable, str(private / "scripts" / "private" / "vnet_run.py"), "merge-env",
+                           str(saved), str(env_file)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert env_file.read_text() == merged
+
+
 def test_vnet_run_archive_excludes_local_state(private, tmp_path):
     vr = _vnet_run(private)
     (private / ".venv").mkdir(exist_ok=True)
@@ -409,3 +433,224 @@ def test_hub_dns_link_is_required_in_the_landing_zone_docs():
     assert "`THREADLIGHT_DNS_LINK_VNET_ID` (optional)" not in doc
     workshop = (PILOT.parents[6] / "docs" / "WORKSHOP-1H-QUICKSTART.md").read_text()
     assert "THREADLIGHT_DNS_LINK_VNET_ID" in workshop
+
+
+# --- 2026-12 gap review: ACA region fallback (A3/A4), RAI policy (C1), operator host (C2),
+# alerts (C3), Key Vault purge protection (B4) ----------------------------------------------
+
+_AZ_STUB = r'''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+stub = json.load(open(os.environ["AZ_STUB_JSON"]))
+with open(os.environ["AZ_STUB_LOG"], "a") as fh:
+    fh.write(" ".join(args) + "\n")
+def out(value):
+    print(json.dumps(value)); sys.exit(0)
+if args[:2] == ["provider", "show"]:
+    out(stub.get("offered", []))
+if args[:2] == ["resource", "list"]:
+    out(stub.get("envs", []))
+if args[:3] == ["deployment", "group", "list"]:
+    out(stub.get("failed_deployments", []))
+if args[:4] == ["deployment", "operation", "group", "list"]:
+    out(stub.get("operations", {}).get(args[args.index("--name") + 1], []))
+if args[:2] == ["group", "show"]:
+    out({})
+if args[:3] == ["containerapp", "env", "create"]:
+    region = args[args.index("--location") + 1]
+    if stub.get("create", {}).get(region) == "capacity":
+        print("ERROR: (ManagedEnvironmentCapacityHeavyUsageError) high demand", file=sys.stderr); sys.exit(1)
+    sys.exit(0)
+if args[:3] == ["containerapp", "env", "delete"]:
+    sys.exit(0)
+print("unexpected az call: " + " ".join(args), file=sys.stderr); sys.exit(2)
+'''
+
+_SWEDEN_CAPACITY = {
+    "envs": [{"name": "cae-tok", "location": "swedencentral", "provisioningState": "Failed"}],
+    "failed_deployments": ["dev-1765400000"],
+    "operations": {"dev-1765400000": [{"properties": {
+        "targetResource": {"resourceName": "cae-tok", "resourceType": "Microsoft.App/managedEnvironments"},
+        "statusMessage": {"error": {"code": "ManagedEnvironmentCapacityHeavyUsageError",
+                                    "message": "Creating a new managed environment is unavailable at this "
+                                               "time due to high demand in the current region"}}}}]},
+}
+_OFFERED = ["Sweden Central", "Germany West Central", "Norway East", "East US 2", "West US 3"]
+
+
+def _spec(target: str | None, residency: str | None) -> str:
+    text = "# SPEC\n\n## 11f. Deployment posture\n\n```yaml\ndeployment_posture:\n"
+    text += f"  deployment_target: {target or 'demo-sandbox | customer-pilot | production-bound'}\n```\n\n"
+    text += "## 12. Production Readiness\n\n"
+    text += f"- **residency**: {residency or '`EU` | `US` | `UK` | `India` | `multi-region`'}\n"
+    return text
+
+
+def _preprovision(tmp_path: Path, stub: dict, *, target: str | None = "demo-sandbox",
+                  residency: str | None = None, **env: str) -> tuple[subprocess.CompletedProcess, list[str], Path]:
+    project = tmp_path / "proj"
+    (project / "specs").mkdir(parents=True)
+    (project / "specs" / "SPEC.md").write_text(_spec(target, residency))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "az").write_text(_AZ_STUB)
+    (bin_dir / "azd").write_text('#!/bin/sh\necho "$@" >> "$AZD_LOG"\n')
+    for tool in ("az", "azd"):
+        (bin_dir / tool).chmod(0o755)
+    (tmp_path / "stub.json").write_text(json.dumps(stub))
+    run_env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(tmp_path),
+               "AZURE_LOCATION": "swedencentral", "AZURE_RESOURCE_GROUP": "rg-pilot", "AZURE_ENV_NAME": "dev",
+               "THREADLIGHT_ACR_BUILD_ACCESS": "none", "THREADLIGHT_OPERATOR_HOST": "none",
+               "AZ_STUB_JSON": str(tmp_path / "stub.json"), "AZ_STUB_LOG": str(tmp_path / "az.log"),
+               "AZD_LOG": str(tmp_path / "azd.log"), **env}
+    result = subprocess.run(["sh", str(PRIVATE_INFRA / "hooks" / "preprovision.sh")], cwd=project,
+                            env=run_env, capture_output=True, text=True, timeout=60)
+    azd = (tmp_path / "azd.log").read_text().splitlines() if (tmp_path / "azd.log").is_file() else []
+    return result, [line for line in azd if line.startswith("env set ACA_LOCATION")], project
+
+
+def test_aca_capacity_fallback_is_automatic_for_a_demo(tmp_path):
+    result, aca, project = _preprovision(tmp_path, {**_SWEDEN_CAPACITY, "offered": _OFFERED})
+    assert result.returncode == 0, result.stderr
+    assert aca == ["env set ACA_LOCATION germanywestcentral"]
+    log = (project / "specs" / "region-decisions.md").read_text()
+    assert "| swedencentral | germanywestcentral | ManagedEnvironmentCapacityHeavyUsageError in swedencentral" in log
+    assert "demo-sandbox" in log
+
+
+def test_aca_fallback_stays_inside_the_declared_residency(tmp_path):
+    stub = {**_SWEDEN_CAPACITY, "offered": ["Sweden Central", "Norway East", "East US 2", "West US 3"]}
+    result, aca, _ = _preprovision(tmp_path, stub, target="customer-pilot", residency="`EU` (swedencentral)")
+    assert result.returncode == 0, result.stderr
+    assert aca == ["env set ACA_LOCATION norwayeast"]
+
+
+def test_aca_fallback_never_leaves_the_residency_geography(tmp_path):
+    stub = {**_SWEDEN_CAPACITY, "offered": ["Sweden Central", "East US 2", "West US 3"]}
+    result, aca, _ = _preprovision(tmp_path, stub, target="customer-pilot", residency="`EU`")
+    assert result.returncode == 1 and aca == []
+    assert "residency EU" in result.stderr
+
+
+def test_aca_fallback_stops_and_asks_for_production_bound(tmp_path):
+    result, aca, _ = _preprovision(tmp_path, {**_SWEDEN_CAPACITY, "offered": _OFFERED}, target="production-bound")
+    assert result.returncode == 1 and aca == []
+    assert "not automatic" in result.stderr and "azd env set ACA_LOCATION" in result.stderr
+
+
+def test_aca_fallback_needs_a_declared_deployment_target(tmp_path):
+    result, aca, _ = _preprovision(tmp_path, {**_SWEDEN_CAPACITY, "offered": _OFFERED}, target=None)
+    assert result.returncode == 1 and aca == []
+    assert "not declared" in result.stderr
+
+
+def test_aca_probe_without_capacity_signal_keeps_the_region(tmp_path):
+    result, aca, project = _preprovision(tmp_path, {"offered": _OFFERED})
+    assert result.returncode == 0, result.stderr
+    assert aca == [] and not (project / "specs" / "region-decisions.md").exists()
+    assert "capacity probe passed" in result.stdout
+
+
+def test_aca_create_probe_detects_capacity_before_the_first_provision(tmp_path):
+    stub = {"offered": _OFFERED, "create": {"swedencentral": "capacity"}}
+    result, aca, _ = _preprovision(tmp_path, stub, THREADLIGHT_ACA_CAPACITY_PROBE="create")
+    assert result.returncode == 0, result.stderr
+    assert aca == ["env set ACA_LOCATION germanywestcentral"]
+    calls = (tmp_path / "az.log").read_text()
+    assert "containerapp env delete" in calls
+
+
+def test_explicit_aca_location_outside_residency_is_refused(tmp_path):
+    result, _, _ = _preprovision(tmp_path, {"offered": _OFFERED}, residency="`EU`", ACA_LOCATION="eastus2")
+    assert result.returncode == 1 and "outside the residency EU" in result.stderr
+
+
+def test_aca_location_is_refused_in_landing_zone_mode(tmp_path):
+    result, _, _ = _preprovision(tmp_path, {"offered": _OFFERED}, ACA_LOCATION="germanywestcentral",
+                                 THREADLIGHT_EXISTING_VNET_ID="/subscriptions/x/vnet")
+    assert result.returncode == 1 and "landing-zone" in result.stderr
+
+
+def test_aca_location_moves_only_the_container_apps_environment(private):
+    main = (private / "infra" / "main.bicep").read_text()
+    region = (private / "infra" / "modules" / "aca-region.bicep").read_text()
+    params = json.loads((private / "infra" / "main.parameters.json").read_text())["parameters"]
+    assert params["acaLocation"]["value"] == "${ACA_LOCATION=}"
+    assert "param acaLocation string = ''" in main
+    # A failed environment keeps its name and region: the region is part of a cross-region name.
+    assert "'cae-${caeLocation}-${token}'" in main
+    cae = re.search(r"resource cae 'Microsoft\.App/managedEnvironments@[^']+' = \{(.*?)\n\}", main, re.S).group(1)
+    mcp = re.search(r"resource mcp 'Microsoft\.App/containerApps@[^']+' = \{(.*?)\n\}", main, re.S).group(1)
+    assert "location: caeLocation" in cae and "location: caeLocation" in mcp
+    for name in ("account", "acr", "law", "appi"):
+        block = re.search(rf"resource {name} '[^']+' = \{{(.*?)\n\}}", main, re.S).group(1)
+        assert "location: location" in block, name
+    # Peered ACA VNet linked to every privatelink zone (core and selected data zones).
+    assert "virtualNetworkPeerings" in region and "remoteVirtualNetwork" in region
+    assert "zoneNames: concat(coreZones, dataZones)" in main
+    assert "privateDnsZones/virtualNetworkLinks" in region and "natGateway" in region
+    # The environment's own zone also resolves inside the ACA VNet.
+    assert "acaVnetId: acaCross ? acaVnetId : ''" in main
+
+
+def test_aca_capacity_error_has_a_failure_index_row():
+    skill = (DEPLOY / "SKILL.md").read_text()
+    row = next(line for line in skill.splitlines() if "ManagedEnvironmentCapacityHeavyUsageError" in line)
+    assert row.startswith("| **F-24** |")
+    for token in ("ACA_LOCATION", "production-bound", "residency", "troubleshoot-environment-capacity"):
+        assert token in row, token
+    f03 = next(line for line in skill.splitlines() if line.startswith("| **F-03** |"))
+    assert "residency" in f03 and "production-bound" in f03
+
+
+@pytest.mark.parametrize("infra", ["infra", "infra-private"])
+def test_every_model_deployment_declares_a_rai_policy(infra):
+    main = (PILOT / infra / "main.bicep").read_text()
+    for name in ("modelDeployments", "router"):
+        block = re.search(rf"resource {name} '[^']+' = [^\n]*\n(.*?)\n\}}\]?", main, re.S).group(1)
+        assert "raiPolicyName: raiPolicyName" in block, (infra, name)
+    assert "'Microsoft.DefaultV2'" in main
+    # Grounded pilots: document attack detection is off by default (Learn) and opt-in here.
+    assert "param enableDocumentAttackDetection bool = false" in main
+    assert "name: 'Indirect Attack', blocking: true, enabled: true, source: 'Prompt'" in main
+    params = json.loads((PILOT / infra / "main.parameters.json").read_text())["parameters"]
+    assert params["enableDocumentAttackDetection"]["value"] == "${THREADLIGHT_DOCUMENT_ATTACK_DETECTION=false}"
+
+
+def test_operator_host_contributor_is_a_declared_exception(private):
+    jump = (private / "infra" / "modules" / "jumpbox.bicep").read_text()
+    block = re.search(r"resource rgContributor '[^']+' = \{(.*?)\n\}", jump, re.S).group(1)
+    assert re.search(r"description: 'threadlight-declared-exception: [^']{20,}'", block)
+
+
+@pytest.mark.parametrize("infra", ["infra", "infra-private"])
+def test_full_mode_alerts_are_an_optional_module(infra):
+    main = (PILOT / infra / "main.bicep").read_text()
+    text = main + "".join(p.read_text() for p in (PILOT / infra).glob("modules/*.bicep"))
+    assert "param enableOpsAlerts bool = false" in main
+    for token in ("Microsoft.Insights/actionGroups", "Microsoft.Insights/metricAlerts",
+                  "Microsoft.Consumption/budgets", "'requests/failed'", "'requests/duration'"):
+        assert token in text, (infra, token)
+    params = json.loads((PILOT / infra / "main.parameters.json").read_text())["parameters"]
+    assert params["enableOpsAlerts"]["value"] == "${THREADLIGHT_OPS_ALERTS=false}"
+    assert params["alertEmail"]["value"] == "${THREADLIGHT_ALERT_EMAIL=}"
+    assert params["monthlyBudget"]["value"] == "${THREADLIGHT_MONTHLY_BUDGET=0}"
+
+
+def test_key_vault_has_purge_protection_when_created(private):
+    data = (private / "infra" / "modules" / "data-services.bicep").read_text()
+    vault = re.search(r"resource vault '[^']+' = if \(enableKeyVault\) \{(.*?)\n\}", data, re.S).group(1)
+    assert "enablePurgeProtection: true" in vault
+
+
+@pytest.mark.skipif(shutil.which("az") is None, reason="az bicep not installed")
+@pytest.mark.parametrize("infra", ["infra", "infra-private"])
+def test_compiled_arm_binds_a_rai_policy_on_every_deployment(infra, tmp_path):
+    out = tmp_path / "main.json"
+    result = subprocess.run(["az", "bicep", "build", "--file", str(PILOT / infra / "main.bicep"),
+                             "--outfile", str(out)], capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stderr
+    arm = json.loads(out.read_text())
+    resources = arm["resources"].values() if isinstance(arm["resources"], dict) else arm["resources"]
+    deployments = [r for r in resources if r["type"] == "Microsoft.CognitiveServices/accounts/deployments"]
+    assert deployments and all(r["properties"].get("raiPolicyName") for r in deployments)

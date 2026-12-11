@@ -13,7 +13,7 @@ description: >-
   microsoft-foundry), a standalone AI Gateway or token limit policy (use
   azure-aigateway).
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
   provenance: "awesome-gbb@7f1de882 (MIT) — see PROVENANCE.md"
 ---
 
@@ -32,8 +32,21 @@ through the gateway, not every agent action or a compliance certification.
 > SPEC § 11b for the per-process governance posture (hub endpoint,
 > access contracts, JWT requirements, secret wiring).
 >
-> **Threadlight pilots MUST use Option B (Foundry Connection)** — see
-> `Consuming the Gateway from Your App` below. Option A (Key Vault
+> **Threadlight pilots use Option B (Foundry Connection) only on a runtime
+> that resolves the connection** — see `Consuming the Gateway from Your App`
+> below. Learn documents connected models for prompt agents: "Connected
+> models and BYOM work with Agents v2 prompt agents."
+> ([BYOM, supported configurations](https://learn.microsoft.com/azure/foundry/agents/how-to/ai-gateway#review-supported-configurations-and-limitations)).
+> A MAF hosted agent (`FoundryChatClient`) is documented below but its live
+> resolution of the connection is **da verificare**. **A Copilot SDK hosted
+> agent (the Threadlight default runtime) cannot use Option B**: it calls its
+> model endpoint directly, so `connectionName/model` is never resolved. Do not
+> impose Option B on it. Read SPEC § 11b `copilot_sdk_model_route` (set by
+> threadlight-design's Citadel model-path gate): `switch-to-maf` → Option B on
+> the MAF runtime; `declared-alternative-route` → follow the declared route
+> (for example the Entra-token product below, da provare); missing → stop and
+> send the decision back to design, never pick one here.
+> Option A (Key Vault
 > secret pull) violates the keyless-by-mandate posture: it requires
 > the agent to hold an APIM subscription key and read it from KV at
 > runtime. Option B threads the call through a Foundry APIM connection
@@ -142,7 +155,7 @@ param apim = {
 }
 
 // ── Secret storage ──
-param useTargetAzureKeyVault = true        // false → credentials in deployment output
+param useTargetAzureKeyVault = true        // false → credentials in deployment output and deployment history (see Option C)
 param keyVault = {
   subscriptionId: '<SPOKE-SUBSCRIPTION-ID>'
   resourceGroupName: '<SPOKE-KV-RG>'
@@ -360,6 +373,13 @@ response = client.chat.completions.create(model="gpt-5.4-mini", messages=[{"role
 The `connectionName/modelName` pattern routes LLM calls through the APIM gateway.
 This works at the **agent level** — not via raw `oai.chat.completions.create()`.
 
+> **Not for a Copilot SDK hosted agent.** The Threadlight GHCP runtime sends
+> model calls straight to `MODEL_GATEWAY_URL` / the project endpoint through
+> its BYOK provider, so it never resolves `connectionName/model`. Learn
+> documents connected models for Agents v2 prompt agents; a MAF hosted agent
+> resolving the connection is **da verificare** (no live proof here). With
+> the Copilot SDK, follow SPEC § 11b `copilot_sdk_model_route` instead.
+
 **Hosted Agents (FoundryChatClient):**
 
 Use the current [canonical unified azure.yaml](../threadlight-deploy/references/hosted-agent/maf/references/yaml/azure.yaml)
@@ -431,6 +451,30 @@ response = oai.responses.create(input="Hello", stream=False)
 > identity resolves the connection via `FoundryChatClient`). It may affect prompt
 > agents depending on how the caller authenticates.
 
+### Copilot SDK hosted agent: Entra-token product (da provare)
+
+**Not proven and not supported; documented only as a route to try** when SPEC
+§ 11b declares `copilot_sdk_alternative_route: citadel-entra-token-product`.
+The idea: a Citadel APIM product that authenticates the hosted agent by its
+Microsoft Entra token instead of a subscription key, the way the private-profile
+APIM in threadlight-deploy does (`validate-azure-ad-token` on the inbound
+policy, then the gateway's own managed identity to the backend), with the
+Copilot SDK's `MODEL_GATEWAY_URL` pointed at the hub route ending in
+`/openai/v1`. What is open:
+
+- The hub's default product policy needs the API key; the authentication matrix
+  below answers 401 to JWT-only calls. The route needs a hub-side policy change
+  owned and approved by the hub team.
+- Token audience, app role assignment of the agent identity, Responses
+  streaming through the hub route and token metering: all unverified.
+- Today's `--model-gateway external` route is a pass-through to the spoke
+  project's own endpoint, not to the hub, so it does not satisfy a mandatory hub
+  model path as it stands.
+
+Before any claim, collect live positive (agent identity, 200 through the hub)
+and negative (no token / wrong identity, 401) evidence with authorization; until
+then record it as an Open Question in SPEC § 13.
+
 ### Option C: Direct Output (CI/CD Pipelines)
 
 When not using Key Vault, set `useTargetAzureKeyVault = false` but still provide
@@ -455,6 +499,25 @@ $output = az deployment sub show `
 $creds = $output | Where-Object { $_.code -eq 'LLM' }
 # $creds.endpoint and $creds.apiKey are available (handle as secrets!)
 ```
+
+> **⚠️ The APIM subscription key stays in deployment history.** With
+> `useTargetAzureKeyVault = false` the key is a deployment output of the
+> subscription-scope deployment **and** of its nested deployments, and it
+> stays readable in the deployment history by anyone with read access to
+> those scopes after the pipeline finishes. **For Threadlight pilots Key Vault
+> is mandatory** (`useTargetAzureKeyVault = true`). If a pilot already ran
+> Option C, delete the deployment records right after retrieving the key and
+> verify they are gone:
+>
+> ```bash
+> az deployment sub delete --name myteam-myagent-dev   # removes the history record, not the resources
+> az deployment sub list --query "[?contains(name, 'myteam-myagent')].name" -o tsv
+> az deployment group list --subscription <HUB-SUBSCRIPTION-ID> --resource-group <HUB-APIM-RG> \
+>   --query "[?contains(name, 'myteam-myagent')].name" -o tsv   # nested records; delete with az deployment group delete
+> ```
+>
+> Both lists must come back empty for the contract's deployments; repeat for
+> every resource group that received a nested deployment.
 
 ---
 

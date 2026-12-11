@@ -28,6 +28,48 @@ AGENT_NAME="${THREADLIGHT_AGENT_NAME:-__AGENT_NAME__}"
 PROJECT_SCOPE="${AZURE_AI_PROJECT_ID:?AZURE_AI_PROJECT_ID missing from azd env}"
 ACCOUNT_SCOPE="${PROJECT_SCOPE%/projects/*}"
 
+# A project postdeploy hook also runs after a service-only deploy (`azd deploy
+# workspace`), where the agent is not deployed. azd passes no service list to
+# hooks, so read the azd command line from the process tree
+# (THREADLIGHT_AZD_COMMAND overrides it). Unknown command: grant as before.
+azd_command() {
+  if [ -n "${THREADLIGHT_AZD_COMMAND:-}" ]; then
+    printf '%s\n' "$THREADLIGHT_AZD_COMMAND"
+    return
+  fi
+  p=$PPID
+  i=0
+  while [ "$i" -lt 8 ] && [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
+    args=$(ps -o args= -p "$p" 2>/dev/null || true)
+    case "$args" in
+      azd\ *|*/azd\ *) printf '%s\n' "$args"; return ;;
+    esac
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ' || true)
+    i=$((i + 1))
+  done
+}
+in_deploy=$(azd_command | python3 -c '
+import shlex, sys
+agent, words = sys.argv[1], shlex.split(sys.stdin.read())
+if "deploy" not in words:
+    print("yes"); raise SystemExit
+valued, services, skip = {"-e", "--environment", "--from-package", "-C", "--cwd", "--timeout", "-o", "--output"}, [], False
+for word in words[words.index("deploy") + 1:]:
+    if skip:
+        skip = False
+    elif word == "--all":
+        print("yes"); raise SystemExit
+    elif word.startswith("-"):
+        skip = "=" not in word and word in valued
+    else:
+        services.append(word)
+print("yes" if not services or agent in services else "no")
+' "$AGENT_NAME" 2>/dev/null || echo yes)
+if [ "$in_deploy" = "no" ]; then
+  echo "postdeploy: agent $AGENT_NAME is not part of this deploy; agent grant skipped"
+  exit 0
+fi
+
 pid=""
 for attempt in 1 2 3 4 5 6; do
   pid=$(azd ai agent show "$AGENT_NAME" -o json 2>/dev/null \

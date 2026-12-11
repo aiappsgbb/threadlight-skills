@@ -12,7 +12,8 @@ no public IP, no inbound port and no VPN on the laptop.
 
   python scripts/private/vnet_run.py status
   python scripts/private/vnet_run.py sync            # copy this repo and its azd environment to the host
-                                                     # (files changed later on the host, such as recorded evidence, are kept)
+                                                     # (files changed later on the host, such as recorded evidence, are kept;
+                                                     # host-only AGENT_*/SERVICE_* azd values written by deploy are merged back)
   python scripts/private/vnet_run.py run "azd deploy --no-prompt"
   python scripts/private/vnet_run.py get specs/foundry-package-manifest.json
 
@@ -138,6 +139,54 @@ def cmd_status(target) -> int:
     return code
 
 
+# azd values that `azd deploy` writes on the host (agent and service names, versions,
+# endpoints). A laptop copy of the azd env usually lacks them; the next postdeploy needs them.
+HOST_ENV_PREFIXES = ("AGENT_", "SERVICE_")
+
+
+def _env_keys(text: str) -> set[str]:
+    return {line.split("=", 1)[0].strip() for line in text.splitlines() if "=" in line and not line.lstrip().startswith("#")}
+
+
+def merge_host_env(synced: str, host: str, prefixes: tuple[str, ...] = HOST_ENV_PREFIXES) -> str:
+    """``synced`` (the laptop's azd .env) plus the host-only ``prefixes`` keys of ``host``.
+
+    Keys present in both keep the synced value: the laptop is the source of a sync.
+    """
+    present = _env_keys(synced)
+    extra = [line for line in host.splitlines()
+             if "=" in line and line.split("=", 1)[0].strip().startswith(prefixes)
+             and line.split("=", 1)[0].strip() not in present]
+    if not extra:
+        return synced
+    return synced + ("" if not synced or synced.endswith("\n") else "\n") + "\n".join(extra) + "\n"
+
+
+def build_sync_script(remote_tar: str, dest: str) -> str:
+    """Unpack the synced archive on the host, merging back host-only azd env values."""
+    backup = f"{dest}/.threadlight/env-host"
+    return (f"set -eu\nmkdir -p {dest}\nrm -rf {backup}\nmkdir -p {backup}\n"
+            f"for f in {dest}/.azure/*/.env; do [ -f \"$f\" ] || continue; "
+            f"e=$(basename \"$(dirname \"$f\")\"); cp \"$f\" \"{backup}/$e.env\"; done\n"
+            # Keep files the host changed later (evidence recorded in the VNet).
+            f"tar --keep-newer-files --warning=no-ignore-newer -xzf {remote_tar} -C {dest}\n"
+            f"for b in {backup}/*.env; do [ -f \"$b\" ] || continue; e=$(basename \"$b\" .env); "
+            f"if [ -f \"{dest}/.azure/$e/.env\" ]; then python3 {dest}/scripts/private/vnet_run.py merge-env "
+            f"\"$b\" \"{dest}/.azure/$e/.env\"; fi; done\n"
+            f"find {dest} -name '*.sh' -exec chmod +x {{}} +\necho synced to {dest}\n")
+
+
+def cmd_merge_env(host_copy: Path, env_file: Path) -> int:
+    """Runs ON the host during sync: add host-only AGENT_*/SERVICE_* keys back to ``env_file``."""
+    synced = env_file.read_text(encoding="utf-8")
+    merged = merge_host_env(synced, host_copy.read_text(encoding="utf-8"))
+    if merged != synced:
+        env_file.write_text(merged, encoding="utf-8")
+        added = sorted(_env_keys(merged) - _env_keys(synced))
+        print(f"vnet_run: kept host-only azd values in {env_file}: {', '.join(added)}")
+    return 0
+
+
 def cmd_sync(target) -> int:
     payload = build_archive(ROOT)
     remote_tar = f"{REMOTE_BASE}/{ROOT.name}.tgz"
@@ -149,11 +198,7 @@ def cmd_sync(target) -> int:
             print(out, file=sys.stderr)
             return code
         print(f"  part {i}/{len(scripts)} ok")
-    dest = _remote_dir()
-    code, out = run_script(target, f"set -eu\nmkdir -p {dest}\n"
-                                   # Keep files the host changed later (evidence recorded in the VNet).
-                                   f"tar --keep-newer-files --warning=no-ignore-newer -xzf {remote_tar} -C {dest}\n"
-                                   f"find {dest} -name '*.sh' -exec chmod +x {{}} +\necho synced to {dest}\n")
+    code, out = run_script(target, build_sync_script(remote_tar, _remote_dir()))
     print(out)
     return code
 
@@ -222,7 +267,12 @@ def main(argv: list[str] | None = None) -> int:
     get = sub.add_parser("get")
     get.add_argument("path")
     get.add_argument("--to", type=Path)
+    merge = sub.add_parser("merge-env", help="internal: used on the host by sync")
+    merge.add_argument("host_copy", type=Path)
+    merge.add_argument("env_file", type=Path)
     args = parser.parse_args(argv)
+    if args.action == "merge-env":
+        return cmd_merge_env(args.host_copy, args.env_file)
     target = _target(args)
     if args.action == "status":
         return cmd_status(target)

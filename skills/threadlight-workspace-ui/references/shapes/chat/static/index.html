@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent chat</title>
+  <link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="identity">
+      <span class="mark" aria-hidden="true"></span>
+      <h1 id="agent-title">Agent chat</h1>
+      <span class="badge" id="mode-badge">Pilot</span>
+    </div>
+    <button type="button" id="new-chat" class="ghost">New chat</button>
+  </header>
+  <div class="layout">
+    <aside class="side" aria-label="Suggested questions">
+      <p class="side-label">Try asking</p>
+      <ul id="starters" class="starters"></ul>
+      <p class="side-note" id="agent-description"></p>
+    </aside>
+    <main class="main">
+      <section id="transcript" class="transcript" aria-live="polite" aria-label="Conversation">
+        <p class="empty" id="empty">Ask a question to start. Answers come from the hosted agent.</p>
+      </section>
+      <form id="composer" class="composer">
+        <label for="message" class="visually-hidden">Your question</label>
+        <textarea id="message" rows="1" maxlength="4000" placeholder="Ask a question" required></textarea>
+        <button type="submit" id="send">Send</button>
+      </form>
+    </main>
+  </div>
+  <script src="static/app.js"></script>
+</body>
+</html>

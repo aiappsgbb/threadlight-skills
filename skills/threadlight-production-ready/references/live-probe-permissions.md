@@ -158,7 +158,11 @@ the skill **never reads secret values**. This is a hard rule:
    the only thing it asks about.
 3. The skill prints `[ctx]` at the top with subscription/tenant ID so
    the operator can audit what the skill saw — but secret values are
-   never in scope.
+   never in scope. A second `[ctx] probe-sub=…` line names the subscription
+   the live probes use and where it came from; a live run stops (exit 2)
+   when it differs from the azd environment's `AZURE_SUBSCRIPTION_ID`
+   (default environment from `.azure/config.json`), unless
+   `--allow-subscription-mismatch` is passed.
 
 If a check would require a secret value to succeed (e.g., "does this
 connection string actually connect?"), the skill instead checks that

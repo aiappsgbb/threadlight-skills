@@ -59,7 +59,7 @@
     "alert_wired": {
       "check_id": "EVAL-104",
       "status": "pass",
-      "evidence": "infra/eval-alert.bicep",
+      "evidence": "alert rule: infra/eval-alert.bicep",
       "hint": null
     },
     "latest_pass_rate_ok": {

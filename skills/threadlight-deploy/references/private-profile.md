@@ -90,9 +90,18 @@ with the design's own infrastructure).
   the agent version, invoke, evaluate) work only from inside the network. A
   small VM with no public IP, driven from the laptop through Run Command, is the
   cheapest honest path; CI should use a self-hosted runner in the VNet. The VM's
-  identity has Contributor on the resource group, Foundry User on the account and
-  a role-assignment right limited by condition to Foundry User, AcrPull and
-  Container Registry Repository Reader.
+  identity has Contributor on the resource group (declared exception,
+  `threadlight-declared-exception:` description; remove before production),
+  Foundry User on the account and a role-assignment right limited by condition
+  to Foundry User, AcrPull and Container Registry Repository Reader.
+
+## ACA capacity
+
+If the region has no capacity for the Container Apps environment (F-24), rerun
+`azd provision`: `hooks/preprovision.sh` probes the region and, for
+demo-sandbox/customer-pilot, sets `ACA_LOCATION` within the residency in SPEC
+§ 12. Only the environment moves; production-bound stops and asks. Not
+available in landing-zone mode.
 
 ## Landing zone (hub-and-spoke)
 
@@ -160,9 +169,16 @@ on private endpoints and never cross the firewall.
 2. Laptop: `python scripts/private/vnet_run.py sync`, then
    `run "azd deploy --no-prompt"`, invoke, `record_deploy_evidence.py`,
    `run_evals.py`, `get specs/foundry-package-manifest.json`.
-   Sync **after** each `azd provision` and **before** `azd deploy`: the host
-   keeps its own azd environment values from deploy until the next sync.
-3. Laptop: `safe_check.py --phase post-deploy`.
+   Sync **after** each `azd provision` and **before** `azd deploy`. Sync copies
+   the laptop's azd environment to the host and merges back the host-only
+   `AGENT_*`/`SERVICE_*` values that `azd deploy` wrote there (laptop values win
+   for keys both sides have), so the next `postdeploy` still finds the agent.
+3. Laptop: `safe_check.py --phase post-deploy`. Every check is a control-plane
+   read except the channel probe: a private `web`/`teams` channel resolves only
+   in the VNet, so from the laptop it is recorded as `not_reachable_from_here`
+   (not verified, not a gap). Verify it from the operator host, without copying
+   the catalog there:
+   `python scripts/private/vnet_run.py run 'curl -fsS "https://$(azd env get-value WORKSPACE_FQDN)/health"'`.
 
 ## Live record (2026-11-11, internal nonproduction subscription, East US 2)
 

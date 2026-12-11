@@ -16,7 +16,7 @@ description: >-
   batch or continuous eval, evaluator or dataset authoring outside a
   Threadlight pilot — use microsoft-foundry.
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Threadlight Evals — run continuous evals, then prove they ran
@@ -86,7 +86,7 @@ capability keys map directly to pillar 6 (`continuous-evals`) IDs:
 | `run_history_present` | `EVAL-006` | Latest run output is committed under `evals/runs/*.json` or `docs/eval-runs/` | should-fix |
 | `online_eval_wired` | `EVAL-101` | `evaluation_rules.create_or_update` with `ContinuousEvaluationRuleAction` / `TraceEvaluationRuleAction` / `DatasetEvaluationRuleAction`, or a rule action declared in `azure.eval.yaml`. Classic `create_agent_evaluation(...)` is reported `legacy` and does not pass unless `--accept-legacy-online-eval` | should-fix; must-fix when Plan A is declared but unwired |
 | `latest_eval_run_fresh` | `EVAL-102/103` | Latest scheduled run is within the freshness window (default 7 days) | should-fix if stale; not-verified if no history |
-| `alert_wired` | `EVAL-104` | Alert or notification exists for eval threshold breach | must-fix |
+| `alert_wired` | `EVAL-104` | A deployable alert artifact exists for eval threshold breach: an Azure Monitor `Microsoft.Insights/metricAlerts` or `scheduledQueryRules` rule on eval results (Bicep, ARM, Terraform or `az monitor ... create`), or a scheduled eval workflow with an `if: failure()` notification step. Prose in SPEC, docs or references never counts; `.copilot-runtime/` caches are ignored by every check | must-fix |
 | `latest_pass_rate_ok` | `EVAL-105` | Latest run pass rate meets the declared minimum | should-fix if below threshold |
 | `ab_comparison_present` | `F3` | Champion-challenger comparison config/script exists before swaps | should-fix |
 | `rubric_trajectory_mapped` | `EVAL-106` | On a tool-using agent, every custom rubric in a gate eval of `evals/azure.eval.yaml` maps `response` to `{{sample.output_items}}` (azd's default is `sample.output_text`) | should-fix; not-applicable without tools or `azure.eval.yaml` |

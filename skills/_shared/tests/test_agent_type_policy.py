@@ -6,6 +6,8 @@ disqualifier. Everything else resolves to the hosted default.
 """
 from __future__ import annotations
 
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -74,3 +76,128 @@ def test_fit_verdict_is_independent_of_the_opt_in_and_lists_reasons():
     md = atp.verdict_markdown(hit)
     assert md.startswith("**Harness fit verdict: not-fit**")
     assert "region-not-supported" in md and "| disqualifier |" in md and "| advisory |" in md
+
+
+# --- Citadel model path vs runtime framework (gap A1) -------------------------------
+
+HUB = """governance_hub:
+  required: yes
+  model_traffic_via_hub: true
+{extra}  hub_endpoint: https://hub.example.invalid
+  access_contracts:
+    - tl-sample
+"""
+SDK_FOUNDATION = "framework: microsoft-copilot-sdk\nruntime_shape: agent\nprotocol: invocations\n"
+MAF_FOUNDATION = "framework: microsoft-agent-framework\nruntime_shape: agent\nprotocol: responses\n"
+
+
+def _hub_spec(extra: str = "", required: str = "yes", traffic: str = "true") -> str:
+    block = HUB.format(extra=extra).replace("required: yes", f"required: {required}").replace(
+        "model_traffic_via_hub: true", f"model_traffic_via_hub: {traffic}")
+    return f"# SPEC\n\n### 11b. AI Governance Hub Posture\n\n```yaml\n{block}```\n"
+
+
+def test_policy_declares_the_citadel_model_path_gate_for_the_copilot_sdk():
+    rule = atp.load_policy()["model_gateway_constraints"]["copilot_sdk_citadel_model_path"]
+    assert rule["framework"] == "microsoft-copilot-sdk"
+    assert rule["agent_may_resolve_on_own_initiative"] is False
+    assert rule["resolution_values"] == ["switch-to-maf", "declared-alternative-route"]
+    assert "Connected models and BYOM work with Agents v2 prompt agents." in rule["evidence"]["quote"]
+    assert rule["evidence"]["url"].startswith("https://learn.microsoft.com/")
+    assert rule["maf_hosted_connection_resolution"] == "da verificare"
+    keyless = rule["known_alternatives"]["citadel-entra-token-product"]
+    assert keyless["status"] == "not-proven"
+    assert rule["known_alternatives"]["external-gateway-pass-through"]["satisfies_hub_mandate"] is False
+
+
+def test_copilot_sdk_with_mandatory_hub_model_path_stops_the_design():
+    result = atp.resolve_model_gateway(_hub_spec(), SDK_FOUNDATION)
+    assert result["verdict"] == "stop"
+    assert result["choices"] == ["switch-to-maf", "declared-alternative-route"]
+    assert result["framework"] == "microsoft-copilot-sdk"
+
+
+def test_unknown_model_traffic_answer_with_a_required_hub_also_stops():
+    assert atp.resolve_model_gateway(_hub_spec(traffic="null"), SDK_FOUNDATION)["verdict"] == "stop"
+
+
+def test_missing_foundation_uses_the_policy_default_framework_and_aliases_resolve():
+    assert atp.resolve_model_gateway(_hub_spec(), None)["verdict"] == "stop"
+    legacy = SDK_FOUNDATION.replace("microsoft-copilot-sdk", "github-copilot-sdk")
+    assert atp.resolve_model_gateway(_hub_spec(), legacy)["framework"] == "microsoft-copilot-sdk"
+
+
+@pytest.mark.parametrize("required,traffic", [("no", "true"), ("yes", "false")])
+def test_gate_is_not_applicable_without_a_mandatory_hub_model_path(required, traffic):
+    result = atp.resolve_model_gateway(_hub_spec(required=required, traffic=traffic), SDK_FOUNDATION)
+    assert result["verdict"] == "not-applicable"
+
+
+def test_maf_passes_with_the_unverified_connection_resolution_advisory():
+    result = atp.resolve_model_gateway(_hub_spec(), MAF_FOUNDATION)
+    assert result["verdict"] == "ok"
+    assert any("da verificare" in a for a in result["advisories"])
+
+
+def test_switch_to_maf_choice_needs_the_foundation_framework_to_change():
+    extra = ("  copilot_sdk_model_route: switch-to-maf\n  copilot_sdk_route_source: user\n"
+             "  copilot_sdk_route_evidence: \"SE: move to MAF\"\n")
+    result = atp.resolve_model_gateway(_hub_spec(extra), SDK_FOUNDATION)
+    assert result["verdict"] == "stop"
+    assert any("specs/foundation.md" in r for r in result["reasons"])
+    assert atp.resolve_model_gateway(_hub_spec(extra), MAF_FOUNDATION)["verdict"] == "ok"
+
+
+def test_declared_alternative_route_is_recorded_but_never_proven():
+    extra = ("  copilot_sdk_model_route: declared-alternative-route\n  copilot_sdk_route_source: user\n"
+             "  copilot_sdk_route_evidence: \"SE: try the Entra product\"\n"
+             "  copilot_sdk_alternative_route: citadel-entra-token-product\n")
+    result = atp.resolve_model_gateway(_hub_spec(extra), SDK_FOUNDATION)
+    assert result["verdict"] == "alternative-declared"
+    assert result["proven"] is False
+    assert any("not proven" in a for a in result["advisories"])
+
+
+@pytest.mark.parametrize("extra", [
+    # agent-written choice is not the SE's decision
+    "  copilot_sdk_model_route: declared-alternative-route\n  copilot_sdk_route_source: agent\n"
+    "  copilot_sdk_route_evidence: x\n  copilot_sdk_alternative_route: citadel-entra-token-product\n",
+    # the external pass-through reaches the spoke project endpoint, not the hub
+    "  copilot_sdk_model_route: declared-alternative-route\n  copilot_sdk_route_source: user\n"
+    "  copilot_sdk_route_evidence: x\n  copilot_sdk_alternative_route: external-gateway-pass-through\n",
+    # no alternative named
+    "  copilot_sdk_model_route: declared-alternative-route\n  copilot_sdk_route_source: user\n"
+    "  copilot_sdk_route_evidence: x\n",
+])
+def test_invalid_alternative_route_declarations_keep_the_stop(extra):
+    assert atp.resolve_model_gateway(_hub_spec(extra), SDK_FOUNDATION)["verdict"] == "stop"
+
+
+def test_cli_prints_the_model_gateway_resolution(tmp_path):
+    spec = tmp_path / "SPEC.md"
+    spec.write_text(_hub_spec(), encoding="utf-8")
+    foundation = tmp_path / "foundation.md"
+    foundation.write_text(SDK_FOUNDATION, encoding="utf-8")
+    out = subprocess.run([sys.executable, str(REPO / "skills/_shared/agent_type_policy.py"), "--spec", str(spec),
+                          "--foundation", str(foundation), "--model-gateway-json"],
+                         capture_output=True, text=True, check=True).stdout
+    assert json.loads(out)["verdict"] == "stop"
+
+
+# --- Copilot SDK + Responses (gap A6) -----------------------------------------------
+
+def test_copilot_sdk_responses_is_an_explicit_design_question_not_a_compatible_tuple():
+    policy = atp.load_policy()
+    tuple_ = {"framework": "microsoft-copilot-sdk", "runtime_shape": "agent", "protocol": "responses"}
+    assert tuple_ not in policy["compatible_combinations"]
+    entry = next(e for e in policy["unsupported_combinations"]
+                 if {k: e[k] for k in tuple_} == tuple_)
+    assert entry["platform_status"].startswith("documented")
+    assert "learn.microsoft.com" in entry["platform_source"]
+    assert entry["repo_status"] == "not-implemented"
+    assert entry["design_question"]
+    ghcp = REPO / "skills/threadlight-deploy/references/hosted-agent/ghcp/references"
+    # If the GHCP template starts serving Responses, this policy entry must be revisited.
+    assert "InvocationAgentServerHost" in (ghcp / "container.py").read_text(encoding="utf-8")
+    assert "azure.ai.agentserver.responses" not in (ghcp / "container.py").read_text(encoding="utf-8")
+    assert "protocol: invocations" in (ghcp / "yaml/azure.yaml").read_text(encoding="utf-8")

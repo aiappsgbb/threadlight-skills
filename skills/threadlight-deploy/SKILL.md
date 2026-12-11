@@ -13,7 +13,7 @@ description: >-
   threadlight-mcp-aca); non-Threadlight GHCP runtime (see references/hosted-agent/ghcp); azd tenant
   isolation (use threadlight-tenant-isolation).
 metadata:
-  version: "1.10.0"
+  version: "1.11.0"
 ---
 
 # Foundry Hosted Agent Deploy
@@ -323,7 +323,7 @@ capacity, pilot RBAC and telemetry, recommend-only, governed-write
 (`"action_mode": "governed-write"`: the one bound write is routed to the governed
 gateway, never served by the mock MCP server), selected governance, evals,
 deploy evidence, Foundry package gate exit 3) and the offline self-check.
-Private network (same pilot): [`references/private-profile.md`](references/private-profile.md).
+Private network (same pilot): [`references/private-profile.md`](references/private-profile.md). Conditional outputs: `scripts/foundry_iq_setup.py` only when SPEC § 11c selects `foundry-iq-index` (KB owner: the official `foundry-iq` skill), the `threadlight-workspace-ui` `chat` workspace only for a SPEC § 8 web channel (voice, Teams or API-only: none).
 
 Deployment is then the user's job, run with their own credentials:
 `azd auth login`, `azd up`, `python evals/run_evals.py`. After that, run the
@@ -825,15 +825,13 @@ When SPEC § 11b sets `governance_hub.required: yes`, invoke
 
 ## Deploy-time failure-mode index (signature → action)
 
-**Lookup BEFORE running `az logs` / `azd ai agent monitor` blindly.** Most azd / agent errors have a known root cause and a known fix; matching the error signature here saves the 10-20 min of log-spelunking that re-derives a documented fix.
-
-This index distills the deploy-time failure modes seen across 10 from-scratch pilots (17 + 9 MIDs captured). Threadlight's own deeper Gotchas table is in [`references/gotchas.md`](references/gotchas.md) — when both apply, prefer the row here for the **fast lookup**, then jump to Gotchas for the **full forensic**.
+**Lookup BEFORE running `az logs` / `azd ai agent monitor` blindly.** Most azd / agent errors have a known root cause and a known fix; matching the error signature here saves the 10-20 min of log-spelunking that re-derives a documented fix. This index distills the deploy-time failure modes seen across 10 from-scratch pilots (17 + 9 MIDs captured). Threadlight's own deeper Gotchas table is in [`references/gotchas.md`](references/gotchas.md) — when both apply, prefer the row here for the **fast lookup**, then jump to Gotchas for the **full forensic**.
 
 | # | Error signature (in az/azd output, container log, or portal) | 1-line action |
 |---|---|---|
 | **F-01** | `azd provision` fails with `BCP186: Unable to parse literal JSON value` or `invalid character '\\'` | Hardcode the array/object as a literal in `infra/main.bicepparam`; do NOT use `readEnvironmentVariable() + json()` (triple-escapes through shell → azd → Bicep → ARM). |
 | **F-02** | `UserError: Foundry Account capabilityHost Not Found` during provision | Set `ENABLE_CAPABILITY_HOST=false` in azd env. Refreshed-preview platform manages capabilityHost automatically; manual creation removed. |
-| **F-03** | `InsufficientQuota` for `gpt-5.4-mini` (or any model) on `azd provision` | Preflight via `az cognitiveservices usage list --location <region>`; default `capacity: 30` for shared-sub pilots (not 100). Try alt regions: `westus3`, `eastus2`, `northcentralus`. |
+| **F-03** | `InsufficientQuota` for `gpt-5.4-mini` (or any model) on `azd provision` | Preflight via `az cognitiveservices usage list --location <region>`; default `capacity: 30` for shared-sub pilots (not 100). Another region follows the region policy: `deployment_target` (SPEC § 11f) `production-bound` or undeclared → stop and ask; `residency` declared in SPEC § 12 → only regions of that geography (EU = EU/EFTA regions); `demo-sandbox`/`customer-pilot` without residency → try `westus3`, `eastus2`, `northcentralus`. Record the move. |
 | **F-04** | ACA app stuck on `mcr.microsoft.com/azuredocs/containerapps-helloworld:latest` after `azd deploy` | Verify `azd-service-name: <service>` tag on the ACA module + matching `services.<service>` in `azure.yaml`. azd will swap the placeholder only when both match. |
 | **F-05** | `Image pull failed` < 60s after RBAC granted (per-ACA UAMI side) | RBAC propagation race; add `dependsOn: [rbac]` to the ACA module; wait 60-300s. |
 | **F-06** | `[ImageError] Failed to pull container image` (Foundry project MI side, after deploy step) | Foundry **project MI** (separate from per-ACA UAMI) needs `AcrPull` + `Container Registry Repository Reader` on the ACR. Wait 5-15 min if just granted. |
@@ -854,8 +852,9 @@ This index distills the deploy-time failure modes seen across 10 from-scratch pi
 | **F-21** | Agent invoke returns `session_not_ready` after 60s timeout; `azd ai agent show` says `status: active`; container logs show no errors | `from azure.identity import DefaultAzureCredential` (sync) passed to `FoundryChatClient(credential=...)` → SDK is async-only, sync credential's `get_token` doesn't satisfy `get_token_async` → first request hangs until session-ready timeout fires. **MUST** use `from azure.identity.aio import DefaultAzureCredential`. |
 | **F-22** | `azd deploy <agent-service>` succeeds Foundry `Create agent` + `Polling agent status`, then `failed invoking event handlers for 'postdeploy', failed to fetch agent version for <azd-service-name>/<version>: GET .../agents/<azd-service-name>/versions/<v> 404` | The agent IS deployed (`azd ai agent show -o json` confirms `status: active`). Extension's internal postdeploy event handler looks up by **azd service name** instead of `agent.yaml .name:` — 404. **User's own postdeploy hook never gets a chance to run.** Set `azure.yaml` `services.<service>` == `agent.yaml .name:` as workaround until upstream fix lands. |
 | **F-23** | `azd up` stays on "Creating/Updating resources" for 15+ min; the ARM operation for `.../projects/connections/*` is `Running` and the activity log shows repeated `connections/write` `InternalServerError` (eastus2, 2026-11-10) | Service-side: the write is saved but answers 500, so ARM retries it indefinitely. Packages from 2.37.0 create the connection in `hooks/postprovision.sh`, which writes once and checks a read-back. For an older package, `az deployment group cancel`, regenerate into a fresh copy of the design workspace with the current plugin and run `azd up` again. |
+| **F-24** | `ManagedEnvironmentCapacityHeavyUsageError: Creating a new managed environment is unavailable at this time due to high demand in the current region` on the Container Apps environment (seen in swedencentral, 2026-12-10, for about 3 h); a retry in another region under the same name fails `InvalidResourceLocation` | Regional capacity, not quota: Learn says use another region or retry later ([troubleshoot-environment-capacity](https://learn.microsoft.com/azure/container-apps/troubleshoot-environment-capacity); the error code itself isn't quoted there). Private profile: rerun `azd provision`; `hooks/preprovision.sh` probes the region and, for `deployment_target` `demo-sandbox`/`customer-pilot`, sets `ACA_LOCATION` to a region with capacity (within a SPEC § 12 `residency`) and records it in `specs/region-decisions.md`; `production-bound` or no target stops and asks (`azd env set ACA_LOCATION <region>`). Only the environment moves (peered VNet, region in its name `cae-<region>-<token>`); Foundry, models and data stay. `THREADLIGHT_ACA_CAPACITY_PROBE=create` probes with a throwaway environment before the first provision. |
 
-> **Sourcing.** F-01 to F-22 came from 10 from-scratch pilots over 6 days (May 2026); F-23 from the 2026-11-10 live regression: weather-agent, learn-assistant ×2, hybrid-mcp-agent, smb-credit-memo, contoso-claim-triage. When threadlight's own from-scratch runs surface NEW failure modes, add a row here.
+> **Sourcing.** F-01 to F-22 came from 10 from-scratch pilots over 6 days (May 2026); F-23 from the 2026-11-10 live regression: weather-agent, learn-assistant ×2, hybrid-mcp-agent, smb-credit-memo, contoso-claim-triage. F-24 from two private-profile pilot runs on 2026-12-10. When threadlight's own from-scratch runs surface NEW failure modes, add a row here.
 
 ---
 

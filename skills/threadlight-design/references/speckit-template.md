@@ -759,6 +759,28 @@ tools:
 - **Spoke artifacts needed**: list (e.g. `Access Contract`, `APIM connection`, `Key Vault secret federation`, `Product Policy`, `JWT auth`, `network whitelist`)
 - **Tenant strategy**: `shared demo tenant` (default) | `dedicated customer tenant` | `customer-deferred`
 
+```yaml
+governance_hub:
+  required: no                        # yes | no
+  model_traffic_via_hub: null         # true | false: must every model call go through the hub gateway? (with required: yes, null counts as true)
+  copilot_sdk_model_route: null       # switch-to-maf | declared-alternative-route; REQUIRED when the model path is mandatory and foundation keeps microsoft-copilot-sdk
+  copilot_sdk_route_source: null      # must be `user`: the SE chooses, never the agent
+  copilot_sdk_route_evidence: null    # quote of the SE's choice
+  copilot_sdk_alternative_route: null # with declared-alternative-route, e.g. citadel-entra-token-product (da provare, not proven)
+  hub_endpoint: null
+  access_contracts: []
+```
+
+**Citadel model-path gate.** Check it with
+`python <threadlight-skills>/skills/_shared/agent_type_policy.py --spec specs/SPEC.md --foundation specs/foundation.md --model-gateway-json`
+(in Cowork, apply `model_gateway_constraints` of `runtime-policy.json` by hand).
+`stop` means the Copilot SDK runtime cannot use the Citadel Foundry connection
+(Option B), so the SE chooses `switch-to-maf` (then `specs/foundation.md` moves to
+`microsoft-agent-framework`) or `declared-alternative-route`. The
+`external-gateway-pass-through` route does not satisfy the mandate (it reaches the
+spoke project endpoint, not the hub). `alternative-declared` is recorded, not proven:
+add an Open Question in § 13 until live evidence exists.
+
 ---
 
 ## 11c. Tech Stack (Module selectors)
@@ -1068,6 +1090,8 @@ deployment_posture:
     replicas: single | ha-min-replicas
     retention: 90d | regulated-7y | customer-defined
     model_pinning: preview-ok | ga-pinned
+    mcp_auth: entra | network-only
+  demo_access_path: null   # with networking: private-required and a demo: bastion | jumpbox-browser | public-frontend-entra (Step 1.5)
   deferred_decisions:
     - waf-front-door
     - dr-runbook
@@ -1076,6 +1100,11 @@ deployment_posture:
 - `deployment_target` is the primary lever. The other rows are
   posture-tuning overrides; each may be omitted (deploy applies the
   defaults for the chosen target).
+- `mcp_auth`: `entra` (the MCP server validates a Microsoft Entra token) or
+  `network-only` (internal ingress, no authentication: only the network
+  isolates it). `network-only` is acceptable for a pilot but must be resolved
+  before production (switch to `entra`, or record a waiver); list it in
+  `deferred_decisions` while it stays open.
 - `source` documents how the value was reached — same taxonomy as § 13.
 - `deferred_decisions` lists rows the operator acknowledged but cannot
   implement in this pilot's scope (e.g. WAF / Front Door, paired-region
@@ -1187,6 +1216,16 @@ token_budget:
 | § 1.customer.brand_palette     | [e.g. Threadlight neutral]           | defaulted-after-skip  | yes           | no               |
 | § 11f.deployment_target        | [e.g. customer-pilot]                | provided              | no            | no               |
 | § 11f.overrides.networking     | [e.g. public]                        | defaulted-after-skip  | yes           | yes              |
+| § 11f.demo_access_path         | [e.g. bastion; only with private-required + demo] | provided | no     | no               |
+
+> **Private profile + demo.** When `networking: private-required` and the
+> pilot is shown in a demo, the operator's laptop reaches nothing in the VNet.
+> Step 1.5 asks how the demo is reached and records the answer in the
+> `§ 11f.demo_access_path` row: `bastion` (Bastion Developer to a VM in the
+> VNet), `jumpbox-browser` (a VM with a browser inside the VNet) or
+> `public-frontend-entra` (a public front-end with Microsoft Entra sign-in,
+> only when § 8 declares a web channel; it is a recorded deviation from the
+> private posture). Unanswered → `open-question`, follow-up `yes`.
 
 > Fast-PoC mode callout *(include verbatim when Step 1.5 was skipped)*:
 > _Fast-PoC mode: audience mode, customer context, brand, and production

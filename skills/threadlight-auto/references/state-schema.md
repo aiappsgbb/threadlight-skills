@@ -154,8 +154,8 @@ Every auto-recovery action `threadlight-auto` fires is appended to this list.
       "stage": "deploy",
       "fired_at": "2026-06-01T16:08:42Z",
       "signature": "InsufficientQuota for 'gpt-5.4-mini' in swedencentral (F-03)",
-      "action": "switched AZURE_LOCATION → westus3",
-      "rationale": "az cognitiveservices usage list --location westus3 reported 0/1000 headroom",
+      "action": "switched AZURE_LOCATION → germanywestcentral",
+      "rationale": "region fallback policy: deployment_target demo-sandbox, residency EU; az cognitiveservices usage list --location germanywestcentral reported 0/1000 headroom",
       "retry_succeeded": true
     }
   ]

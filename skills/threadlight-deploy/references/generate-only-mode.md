@@ -94,8 +94,10 @@ Ownership is explicit, so the deploy step never discards design code:
   overwrite earlier generate-only output; the design `server.py` is never in
   that list.
 - **Knowledge tools.** A SPEC § 6 tool whose **Backed by** names Foundry IQ, a
-  knowledge base or AI Search is not expected in the design server. Until
-  `threadlight-ground` provisions the knowledge base, the MCP server answers it
+  knowledge base or AI Search is not expected in the design server. Until the
+  official `foundry-iq` skill (or the generated `scripts/foundry_iq_setup.py`,
+  when SPEC § 11c selects `foundry-iq-index`) provisions the knowledge base, the
+  MCP server answers it
   read-only from the packaged `specs/knowledge/*.md` (a labelled local
   stand-in, not Foundry IQ evidence). When `specs/knowledge/*.md` exists but
   § 6 declares no knowledge tool, the MCP server also exposes the read-only
@@ -179,9 +181,10 @@ Ownership is explicit, so the deploy step never discards design code:
   Foundry, ACR, the identity, App Insights and the MCP Container App only. Any
   other SPEC § 11c module marked `yes` (for example `ai-search`, `storage-blob`,
   `foundry-iq-index`) is listed as **not provisioned** in
-  `specs/deferred-steps.md`, `DEPLOY.md` and the post-deploy manifest gaps, with
-  `threadlight-ground` as the next step. Generate-only does not invent that
-  infrastructure.
+  `specs/deferred-steps.md`, `DEPLOY.md` and the post-deploy manifest gaps. For
+  `foundry-iq-index` the next step is `scripts/foundry_iq_setup.py` (owner: the
+  official `foundry-iq` skill); `threadlight-ground` then verifies grounding.
+  Generate-only does not invent the other infrastructure.
 - **MCP protocol.** Generated servers and the adoption entry point answer
   `logging/setLevel` (camelCase, see `threadlight-mcp-aca`).
 - **Tools.** `src/mcp/server.py` takes each tool's arguments from the SPEC § 6
