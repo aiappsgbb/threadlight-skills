@@ -713,6 +713,28 @@ def selected_modules(spec: str) -> list[str]:
     return chosen
 
 
+DEPLOYMENT_TARGETS = ("demo-sandbox", "customer-pilot", "production-bound")
+# Modules whose content grounds answers: the model guardrail turns document attack detection on.
+GROUNDING_MODULES = {"ai-search", FOUNDRY_IQ_MODULE}
+TEMPLATE_INCIDENT_OWNER = "oncall@customer.com"
+
+
+def full_mode(spec: str) -> bool:
+    """SPEC § 11f filled in (threadlight-design Full mode): a concrete ``deployment_target``."""
+    m = re.search(r"^#{2,3}\s+11f\b[^\n]*\n(.*?)(?=^#{1,2}\s|\Z)", spec, re.M | re.S)
+    target = re.search(r"^\s*deployment_target:[ \t]*([^\n#]*)", m.group(1), re.M) if m else None
+    return bool(target) and target.group(1).strip().strip("`'\"") in DEPLOYMENT_TARGETS
+
+
+def incident_owner(spec: str) -> str | None:
+    """SPEC § 12 ``incident_owner`` when it is a real mailbox (never TBD, empty or the template example)."""
+    m = re.search(r"^\s*[-*]?\s*\*{0,2}incident_owner\*{0,2}\s*:[ \t]*(.*)$", spec, re.M)
+    value = m.group(1).split(" #", 1)[0].strip().strip("`'\"") if m else ""
+    if not re.fullmatch(r"[^@\s<>`|]+@[^@\s<>`|]+\.[A-Za-z]{2,}", value) or value.lower() == TEMPLATE_INCIDENT_OWNER:
+        return None
+    return value
+
+
 def web_channel(spec: str) -> str | None:
     """The first SPEC § 8 ``Channel`` naming a web surface, unless § 8b sets the workspace shape to none.
 
@@ -1999,6 +2021,21 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
             params["parameters"][PRIVATE_DATA_MODULES[module]] = {"value": True}
         deferred_extra += _PRIVATE_ROW + _private_data_row(private_data)
     params["parameters"]["modelCapacity"] = {"value": f"${{AZURE_AI_MODEL_CAPACITY={capacity}}}"}
+    # Parameters of the pilot templates (lot L4): Full-mode ops alerts to the SPEC § 12 incident
+    # owner, and document attack detection on the model guardrail for grounded pilots.
+    if full_mode(spec):
+        params["parameters"]["enableOpsAlerts"] = {"value": "${THREADLIGHT_OPS_ALERTS=true}"}
+        owner = incident_owner(spec)
+        if owner:
+            params["parameters"]["alertEmail"] = {"value": f"${{THREADLIGHT_ALERT_EMAIL={owner}}}"}
+        else:
+            deferred_extra += ("| Ops alerts mailbox | missing | Full mode turns the ops alerts on, but SPEC § 12 "
+                               "`incident_owner` is not a mailbox (TBD, empty or the template example). Set the "
+                               "on-call mailbox in SPEC § 12, or `azd env set THREADLIGHT_ALERT_EMAIL <mailbox>` "
+                               "before `azd provision`. |\n")
+    if GROUNDING_MODULES & set(selected):
+        params["parameters"]["enableDocumentAttackDetection"] = {
+            "value": "${THREADLIGHT_DOCUMENT_ATTACK_DETECTION=true}"}
     if workspace and not private:
         params["parameters"]["workspaceAllowedCidrs"] = {"value": "${THREADLIGHT_WORKSPACE_ALLOWED_CIDRS=}"}
     if "strategy" in model_config:

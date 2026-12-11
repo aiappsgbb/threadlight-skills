@@ -90,9 +90,18 @@ with the design's own infrastructure).
   the agent version, invoke, evaluate) work only from inside the network. A
   small VM with no public IP, driven from the laptop through Run Command, is the
   cheapest honest path; CI should use a self-hosted runner in the VNet. The VM's
-  identity has Contributor on the resource group, Foundry User on the account and
-  a role-assignment right limited by condition to Foundry User, AcrPull and
-  Container Registry Repository Reader.
+  identity has Contributor on the resource group (declared exception,
+  `threadlight-declared-exception:` description; remove before production),
+  Foundry User on the account and a role-assignment right limited by condition
+  to Foundry User, AcrPull and Container Registry Repository Reader.
+
+## ACA capacity
+
+If the region has no capacity for the Container Apps environment (F-24), rerun
+`azd provision`: `hooks/preprovision.sh` probes the region and, for
+demo-sandbox/customer-pilot, sets `ACA_LOCATION` within the residency in SPEC
+§ 12. Only the environment moves; production-bound stops and asks. Not
+available in landing-zone mode.
 
 ## Landing zone (hub-and-spoke)
 

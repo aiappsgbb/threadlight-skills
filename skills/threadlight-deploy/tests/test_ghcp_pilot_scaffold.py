@@ -351,3 +351,14 @@ def test_pilot_parameters_map_model_sku():
     for name in ("infra", "infra-private"):
         params = json.loads(read(PILOT / name / "main.parameters.json"))["parameters"]
         assert params["modelSku"]["value"] == "${AZURE_AI_MODEL_SKU=GlobalStandard}", name
+
+
+def test_citadel_handoff_follows_the_copilot_sdk_model_route():
+    # Gap review A1 (lot L2): a Copilot SDK hosted agent calls its model endpoint directly,
+    # so the Option B Foundry connection is never resolved; the handoff must not impose it.
+    from deploy_skill_corpus import read_reference
+    text = read_reference("citadel-handoff.md")
+    step3 = text[text.index("3. threadlight-citadel-spoke produces"):text.index("4. Redeploy agent")]
+    assert "use Option B — Foundry Connection — NOT Option A" not in step3
+    assert "copilot_sdk_model_route" in step3 and "switch-to-maf" in step3
+    assert "declared-alternative-route" in step3 and "stop" in step3.lower()
