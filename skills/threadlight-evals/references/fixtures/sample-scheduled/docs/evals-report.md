@@ -12,7 +12,7 @@
 | `run_history_present` | `EVAL-006` | ✅ pass | evals/runs/2026-01-01.json |
 | `online_eval_wired` | `EVAL-101` | ✅ pass | src/continuous_eval.py |
 | `latest_eval_run_fresh` | `EVAL-102/EVAL-103` | ✅ pass | evals/runs/2026-01-01.json (172.7d old <= 3650d) |
-| `alert_wired` | `EVAL-104` | ✅ pass | infra/eval-alert.bicep |
+| `alert_wired` | `EVAL-104` | ✅ pass | alert rule: infra/eval-alert.bicep |
 | `latest_pass_rate_ok` | `EVAL-105` | ✅ pass | pass_rate=0.91 >= threshold=0.85 |
 | `ab_comparison_present` | `F3` | ✅ pass | evals/ab/ |
 

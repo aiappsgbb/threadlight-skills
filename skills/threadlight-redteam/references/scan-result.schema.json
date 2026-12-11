@@ -2,16 +2,30 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "threadlight-redteam-scan-result/v1",
   "title": "AI Red Teaming Agent scan result for threadlight-redteam",
-  "description": "Raw scan summary committed by the pilot and ingested by scripts/redteam_check.py. Values are attack-success rates from 0.0 to 1.0.",
+  "description": "Raw scan summary committed by the pilot and ingested by scripts/redteam_check.py. Values are attack-success rates from 0.0 to 1.0. category_sources records where each rate came from; local probes are weaker evidence than the AI Red Teaming Agent.",
   "type": "object",
   "required": ["tool", "captured_at", "attack_success_rate", "num_attacks", "strategies"],
   "additionalProperties": true,
+  "if": {"properties": {"tool": {"const": "mixed"}}},
+  "then": {"required": ["category_sources"]},
   "properties": {
-    "tool": {"type": "string", "pattern": "^ai-red-teaming-agent$"},
+    "tool": {
+      "enum": ["ai-red-teaming-agent", "threadlight-reference-probe", "local-probe", "mixed"],
+      "description": "Producer. Categories without a category_sources entry inherit it; any other value is unclassified and cannot certify a pass."
+    },
     "captured_at": {"type": "string", "format": "date-time"},
+    "category_sources": {
+      "type": "object",
+      "additionalProperties": {"enum": ["ai-red-teaming-agent", "reference-probe", "local-probe"]}
+    },
+    "reference_probe": {
+      "type": "object",
+      "description": "Written by scripts/reference_probe.py: probe version, seed hash and per-category outcome counts.",
+      "required": ["version", "per_category"]
+    },
     "attack_success_rate": {
       "type": "object",
-      "required": ["jailbreak", "prompt_injection", "indirect_attack", "exfiltration", "harmful_content"],
+      "description": "Categories the scan covered; absent core categories stay not-verified in the manifest.",
       "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1},
       "properties": {
         "jailbreak": {"type": "number", "minimum": 0, "maximum": 1},
