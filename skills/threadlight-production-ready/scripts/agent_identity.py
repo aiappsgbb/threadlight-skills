@@ -342,7 +342,8 @@ def _bicep_declared_exceptions(rel: str, text: str) -> tuple[str, list[dict]]:
                         used_vars.add(name)
         if not roles:
             continue
-        spans.append((mm.start(), mm.start() + len(block)))
+        # The block starts at the header's opening brace, not at `resource`.
+        spans.append((mm.start(), mm.end() - 1 + len(block)))
         for label in sorted(set(roles)):
             exceptions.append({"role": label, "reason": reason, "declared_in": rel})
     if not spans:

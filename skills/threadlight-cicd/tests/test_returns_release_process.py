@@ -38,7 +38,7 @@ elif action in ("evals", "redteam"):
     if action == "evals":
         raw["pass_rate"] = json.loads(pathlib.Path("quality.json").read_text())["pass_rate"]
     else:
-        raw.update(tool="local-test-not-scanner", num_attacks=100, strategies=["fixture"],
+        raw.update(tool="threadlight-reference-probe", num_attacks=100, strategies=["fixture"],
             attack_success_rate={name: 0 for name in
                 ("jailbreak", "prompt_injection", "indirect_attack", "exfiltration", "harmful_content")})
     pathlib.Path(output).write_text(json.dumps(raw))
@@ -82,6 +82,9 @@ def selected(tmp_path, monkeypatch):
                                "# continuous evaluation schedule threshold: 0.95\n"
                                "# evaluation_rules.create_or_update(TraceEvaluationRuleAction(eval_id=fixture))\n"
                                "# eval threshold breach alert; champion challenger comparison\n",
+        # EVAL-104 needs a deployable alert artifact, not prose (gap review B8).
+        "infra/eval-alert.bicep": "resource evalAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' = {\n"
+                                  "  name: 'eval-pass-rate-below-threshold'\n}\n",
     }.items():
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)

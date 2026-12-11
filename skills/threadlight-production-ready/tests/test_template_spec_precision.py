@@ -30,7 +30,6 @@ PILOT_PRIVATE = (REPO / "skills" / "threadlight-deploy" / "references" / "hosted
 
 SUB = "00000000-0000-0000-0000-000000000000"
 RG = "rg-template-pilot"
-EXCEPTION = "threadlight-declared-exception: azd deploy from the in-VNet jumpbox needs it"
 
 
 def _bicep_ok() -> bool:
@@ -95,8 +94,15 @@ def _git(root: Path, *args: str) -> None:
                         "HOME": str(root), "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"})
 
 
-def make_project(root: Path, spec: str, *, jumpbox_exception: bool = False,
-                 kv_enabled: bool = False) -> Path:
+def make_project(root: Path, spec: str, *, jumpbox_exception: bool = True,
+                 kv_enabled: bool = False, purge_protection: bool = True,
+                 rai_policy: bool = True) -> Path:
+    """Project on the shipped private pilot template.
+
+    The template declares the jumpbox exception, Key Vault purge protection and
+    `raiPolicyName` (gap review C2, B4, C1); the flags strip them to prove the
+    checks still fire on a template without those fixes.
+    """
     (root / "specs").mkdir(parents=True)
     (root / "specs" / "SPEC.md").write_text(spec, encoding="utf-8")
     infra = root / "infra"
@@ -107,13 +113,20 @@ def make_project(root: Path, spec: str, *, jumpbox_exception: bool = False,
     if kv_enabled:
         params["parameters"]["enableKeyVault"] = {"value": True}
     (infra / "main.parameters.json").write_text(json.dumps(params, indent=2), encoding="utf-8")
-    if jumpbox_exception:
-        jb = infra / "modules" / "jumpbox.bicep"
-        text = jb.read_text(encoding="utf-8")
-        anchor = "    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleContributor)\n"
-        assert anchor in text
-        jb.write_text(text.replace(anchor, anchor + f"    description: '{EXCEPTION}'\n", 1),
-                      encoding="utf-8")
+    def strip(rel: str, pattern: str) -> None:
+        path = infra / rel
+        text = path.read_text(encoding="utf-8")
+        new = re.sub(pattern, "", text)
+        assert new != text, (rel, pattern)
+        path.write_text(new, encoding="utf-8")
+
+    if not jumpbox_exception:
+        strip("modules/jumpbox.bicep", r"(?m)^\s*description: 'threadlight-declared-exception:[^\n]*\n")
+    if not purge_protection:
+        strip("modules/data-services.bicep", r"(?m)^\s*enablePurgeProtection: true\n")
+    if not rai_policy:
+        strip("main.bicep", r"(?m)^\s*raiPolicyName: raiPolicyName\n")
+        strip("main.bicep", r",?\s*raiPolicyName: raiPolicyName(?=\s*\})")
     src = root / "src" / "agent"
     src.mkdir(parents=True)
     (src / "main.py").write_text(
@@ -293,7 +306,7 @@ def test_keyless_design_makes_key_vault_checks_not_applicable(tmp_path, monkeypa
 
 @needs_bicep
 def test_enabled_key_vault_without_purge_protection_still_fails(tmp_path, monkeypatch):
-    ctx = _context(make_project(tmp_path, filled_spec(), kv_enabled=True))
+    ctx = _context(make_project(tmp_path, filled_spec(), kv_enabled=True, purge_protection=False))
     assert len(ctx.bicep_graph.by_type("Microsoft.KeyVault/vaults")) == 1
     static = _by_id(pr._check_secrets_static(ctx))
     assert static["SEC-005"].status == "must-fix"
@@ -457,19 +470,19 @@ def test_mcp_with_auth_config_passes():
 
 @needs_bicep
 def test_jumpbox_contributor_without_exception_is_must_fix(tmp_path):
-    root = make_project(tmp_path, filled_spec())
+    root = make_project(tmp_path, filled_spec(), jumpbox_exception=False)
     _bom, findings = agent_identity.assess(root)
     assert {f["id"]: f["status"] for f in findings}["IAM-008"] == "must-fix"
 
 
 @needs_bicep
 def test_declared_exception_is_reported_not_must_fix(tmp_path):
-    root = make_project(tmp_path, filled_spec(), jumpbox_exception=True)
+    root = make_project(tmp_path, filled_spec())
     bom, findings = agent_identity.assess(root)
     f = {f["id"]: f for f in findings}["IAM-008"]
     assert f["status"] == "should-fix", f
     assert "declared exception" in f["detail"].lower()
-    assert "azd deploy from the in-VNet jumpbox" in f["detail"]
+    assert "pilot operator host" in f["detail"]
     assert bom["declared_exceptions"]
 
 
@@ -478,7 +491,7 @@ def test_iam_102_live_respects_declared_exception(monkeypatch):
                          spec_text="", spec_12={}, spec_11b={}, azure_yaml_text="",
                          docs_text="", azd_env={}, manifest={})
     ra = [{"roleDefinitionName": "Contributor", "principalName": "vm-jumpbox",
-           "description": EXCEPTION}]
+           "description": "threadlight-declared-exception: azd deploy from the in-VNet jumpbox needs it"}]
     _fake_az(monkeypatch, {("role", "assignment", "list"): ra})
     live, _ = pr._check_identity_live(ctx, ALL_TIERS, SUB, RG)
     f = _by_id(live)["IAM-102"]
@@ -519,12 +532,19 @@ def test_azd_env_uses_default_environment(tmp_path):
 
 @needs_bicep
 def test_true_findings_still_fire_on_filled_template(tmp_path):
-    ctx = _context(make_project(tmp_path, filled_spec()))
+    ctx = _context(make_project(tmp_path, filled_spec(), jumpbox_exception=False, rai_policy=False))
     rai = _by_id(pr._check_rai_static(ctx))
     assert rai["RAI-001"].status == "must-fix"
     iam = _by_id(pr._check_identity_static(ctx))
     assert iam["IAM-005"].status == "must-fix"
     assert iam["IAM-008"].status == "must-fix"
+
+
+@needs_bicep
+def test_shipped_template_resolves_c1_c2(tmp_path):
+    ctx = _context(make_project(tmp_path, filled_spec()))
+    assert _by_id(pr._check_rai_static(ctx))["RAI-001"].status == "pass"
+    assert _by_id(pr._check_identity_static(ctx))["IAM-008"].status == "should-fix"
 
 
 # ---------------------------------------------------------------------------
@@ -556,5 +576,8 @@ def test_template_project_all_pillars_have_no_review_false_positives(tmp_path, m
     noisy = {fid: status.get(fid) for fid in REVIEW_FALSE_POSITIVES if status.get(fid) == "must-fix"}
     assert noisy == {}
     # The verdict stays honest: real gaps of this template project still fire.
-    for fid in ("RAI-001", "IAM-005", "IAM-008", "IAM-010", "IAM-102"):
+    for fid in ("IAM-005", "IAM-010", "IAM-102"):
         assert status.get(fid) == "must-fix", (fid, status.get(fid))
+    # Fixed in the shipped template (C1, C2): reported, not must-fix.
+    assert status.get("RAI-001") == "pass"
+    assert status.get("IAM-008") == "should-fix"
