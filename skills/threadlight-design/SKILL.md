@@ -452,6 +452,17 @@ cover**:
    `requires_file_generation`, `latency_sensitive_data_queries`) in
    `specs/foundation.md § 1` alongside the tuple — they are the concrete
    fields `blocked_when` evaluates, not free-floating prose.
+   **Two framework questions are never answered silently.** (a) **Copilot SDK
+   + Responses**: if the request names the Copilot SDK with the Responses
+   protocol, ask the SE. The platform documents both protocol libraries for
+   any framework ([hosted agents](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents)),
+   but the Threadlight GHCP template serves Invocations only
+   (`InvocationAgentServerHost`), so the tuple sits in
+   `unsupported_combinations`, not `compatible_combinations`: keep the Copilot
+   SDK on `invocations`, or move to MAF + `responses`. (b) **Citadel model
+   path**: if the hub must carry model traffic (SPEC § 11b), the Copilot SDK
+   default hits the **Citadel model-path gate** in Step 3; ask early when
+   Step 2 already shows a mandatory hub.
 2. **Runtime model & capacity** — default: a model router subset (`gpt-6-luna`,
    `gpt-6.1-terra`, `gpt-6.1-sol`, each also deployed) with `gpt-6-luna` as fixed
    baseline, evidence-gated before go-live (`references/model-selection.md`), plus **`region`,
@@ -612,8 +623,8 @@ assumptions table with `source: defaulted-after-skip`.
 > patterns). Regulatory / PII / retention / secrets / system access stay
 > in Step 2.
 
-Ask the following six items in one batch (operator can answer inline or
-skip any line):
+Ask the following items in one batch (operator can answer inline or
+skip any line; item 7 only for a private-profile demo):
 
 1. **`audience_mode`** (steers every follow-up — ask this first):
    - `external-demo` — a Microsoft seller / SE pitching a prospect (today's
@@ -650,6 +661,16 @@ skip any line):
    `threadlight-deploy` Phase 1.5 takes Path 1 (no re-prompt). Audience
    modes do NOT constrain horizon — an `internal-pilot` may well be
    `production-bound`.
+7. **Demo access path** (only when networking is `private-required` and the
+   pilot will be shown in a demo): with the private profile the presenter's
+   laptop reaches nothing in the VNet, so ask how the demo is reached:
+   `bastion` (Bastion Developer to a VM in the VNet), `jumpbox-browser` (a VM
+   with a browser inside the VNet) or `public-frontend-entra` (a public
+   front-end behind Microsoft Entra sign-in; only when § 8 declares a web
+   channel, and recorded as a deviation from the private posture). Write the
+   answer to § 11f `demo_access_path` and the `§ 11f.demo_access_path` row of
+   the § 13 table; unanswered → `open-question`. This never makes a
+   workspace UI mandatory.
 
 Capture in **SPEC § 1** (audience_mode, customer.brand_palette,
 customer.region) and **SPEC § 11f** (`deployment_target` + posture
@@ -817,6 +838,39 @@ At minimum, confirm:
 
 Use the template from `references/speckit-template.md`.
 
+#### Citadel model-path gate (mandatory, every mode)
+
+When SPEC § 11b sets `governance_hub.required: yes` and
+`model_traffic_via_hub` is not `false` (an unknown answer counts as
+mandatory), and `specs/foundation.md` keeps `framework:
+microsoft-copilot-sdk` (also the default when foundation is absent),
+**stop before writing the SPEC and ask the SE** to choose. Run
+`python <threadlight-skills>/skills/_shared/agent_type_policy.py --spec specs/SPEC.md --foundation specs/foundation.md --model-gateway-json`
+(Cowork: apply `model_gateway_constraints.copilot_sdk_citadel_model_path` of
+`references/runtime-policy.json` by hand). Why: the Citadel spoke route
+(threadlight-citadel-spoke Option B) passes model calls through a Foundry
+APIM connection that is resolved only at agent level, while the Copilot SDK
+hosted agent calls its model endpoint directly. Learn states: "Connected
+models and BYOM work with Agents v2 prompt agents."
+([BYOM, supported configurations](https://learn.microsoft.com/azure/foundry/agents/how-to/ai-gateway#review-supported-configurations-and-limitations)).
+The two choices, recorded in § 11b with `copilot_sdk_route_source: user` and
+`copilot_sdk_route_evidence`:
+
+- `switch-to-maf`: move `specs/foundation.md` to `microsoft-agent-framework`
+  (MAF agent + `responses`) and re-run Step 0's route check. Whether a MAF
+  hosted agent resolves the Citadel connection (`FoundryChatClient` with
+  `connectionName/model`) is **da verificare**: that Learn page documents
+  prompt agents only, so plan a live check before claiming it.
+- `declared-alternative-route`: keep the Copilot SDK and name the route in
+  `copilot_sdk_alternative_route`. The keyless `citadel-entra-token-product`
+  route (a Citadel product validating the agent's Entra token) is **da
+  provare, not proven**; `external-gateway-pass-through` is refused because it
+  reaches the spoke project endpoint, not the hub. Add an Open Question in § 13
+  until live evidence exists.
+
+Never choose for the SE, and never resolve the stop by quietly dropping
+`model_traffic_via_hub`.
+
 #### Pre-generation confirmation (Full mode only)
 
 Before writing `specs/SPEC.md`, **read `specs/foundation.md` if it exists**
@@ -879,7 +933,7 @@ Must include all sections from the template:
 10b. **Triggers (Receiver contract)** — receiver type, idempotency key, dedup window, dead-letter rule. **INPUT CONTRACT for `threadlight-event-triggers`.** *Required for event-driven and scheduled processes.*
 11. **Security, Compliance & Governance** — PII, auth, retention, regulatory, audit
 11a. **Runtime Governance Contract** — Fast-PoC emits the recommend-only variant from the template (`mode: off`, read tools only; see *Fast-PoC is recommend-only*). A workshop governed-write pilot emits the *Workshop governed-write variant* (`mode: selective`, exactly one gateway-bound write; see *Governed-write pilot (workshop)*). `governance.mode: off | selective | comprehensive`, fixed `environment_modes` (`development`/`staging` = `evaluate_only`, `preproduction`/`production` = `enforce`), lifecycle bindings, and per-tool records (`id`, `consequence`, `policy_binding`, `enforcement_path`, `intervention_points`, `safe_principles`, `requires`). **INPUT CONTRACT for runtime governance design.** Validate the machine-readable block against `references/governance-contract.schema.json`. Legacy string tools remain accepted only as explicit `unknown/unbound` placeholders, `comprehensive` rejects unsupported provider-hosted consequential/unknown tools, and `production-bound` unbound consequential/unknown tools require an acceptance record (`owner`, `justification`, `review_date`, `expiry`). **Always emit the complete block — `framework`, `governance` (`mode`, `environment_modes`, `lifecycle_bindings`) and `tools` — even for `mode: off` (`lifecycle_bindings: []`, `tools: []` or the structured tool list).** A partial block (for example `governance:` alone) makes `threadlight-auto` route back to design (`incomplete-governance-contract`). Before handing off, run `python3 skills/threadlight-design/scripts/validate_governance_contract.py <workspace>` (repository checkout only; in Cowork, check the block against `references/governance-contract.schema.json`) and fix every reported gap.
-11b. **Governance Posture (AI Governance Hub spoke — opt-in)** — `governance_hub.required` flag + spoke artifacts needed. **INPUT CONTRACT for the optional governance-hub spoke handoff in `threadlight-deploy`.** *Required for every regulated process.*
+11b. **Governance Posture (AI Governance Hub spoke — opt-in)** — `governance_hub.required` flag, `model_traffic_via_hub` (and, with the Copilot SDK, the SE's `copilot_sdk_model_route` from the Citadel model-path gate) + spoke artifacts needed. **INPUT CONTRACT for the optional governance-hub spoke handoff in `threadlight-deploy`.** *Required for every regulated process.*
 11c. **Tech Stack (Module selectors)** — Bicep module on/off list (cosmos, search, doc-intel, speech, event-grid, service-bus, foundry-iq-index, etc.). **INPUT CONTRACT for the `threadlight-deploy/references/azd-modules` Bicep module library and the composer in `threadlight-deploy`.** *Required for every process.*
 
 > **Legacy-SPEC backfill — mandatory check before handing off to threadlight-deploy.**
@@ -890,7 +944,7 @@ Must include all sections from the template:
 > If missing: read the existing `azure.yaml` services + `infra/main.bicep` modules, write the corresponding kebab-case selector table, prepend it to the SPEC at the right anchor, and re-validate.
 11d. **Demo Data (Realism rules)** — per-entity volumes, distribution, golden cases, reset semantics, industry realism rules. **INPUT CONTRACT for `threadlight-demo-data-factory`.** *Required for every process with mocked systems.*
 11e. **Workflow Model** — `workflow_model: agent | workflow` plus a machine-readable `capability_signals` block (`requires_toolbox`, `requires_custom_python_tools`, `requires_file_generation`, `latency_sensitive_data_queries`, `unresolved_signals`). **INPUT CONTRACT for `threadlight-deploy` Phase 2** (selects the deploy route; both values currently generate the MAF or GHCP Agent container — for `workflow` the MAF Agent container on Responses, because workflow-graph generation is not shipped). Defaults to `agent` if absent. When `workflow`, the SPEC additionally emits a `WORKFLOW.md` alongside `AGENTS.md` with executor/phase definitions instead of agent/tool definitions. Write `capability_signals` verbatim from `specs/foundation.md § 1` (when present) — the two blocks must stay consistent; a mismatch is drift, not two independent sources of truth. An empty `unresolved_signals` means all four booleans are resolved decisions, not placeholders. Also carries `agent_topology` (one agent with skills or several agents, its criteria and split triggers; see `references/process-traits.md` (Agent Topology)).
-11f. **Deployment Posture** — `deployment_target: demo-sandbox | customer-pilot | production-bound` plus posture overrides (networking, replicas, retention, model_pinning) and a `deferred_decisions:` list. **INPUT CONTRACT for `threadlight-deploy` Phase 1.5**: when populated, Phase 1.5 takes Path 1 (proceed with matching posture defaults, no operator prompt); when absent, Phase 1.5 asks the operator once. Pre-populated by Step 1.5 of this skill (Full mode); left empty by Fast-PoC.
+11f. **Deployment Posture** — `deployment_target: demo-sandbox | customer-pilot | production-bound` plus posture overrides (networking, replicas, retention, model_pinning, `mcp_auth: entra | network-only`), `demo_access_path` for a private-profile demo and a `deferred_decisions:` list. **INPUT CONTRACT for `threadlight-deploy` Phase 1.5**: when populated, Phase 1.5 takes Path 1 (proceed with matching posture defaults, no operator prompt); when absent, Phase 1.5 asks the operator once. Pre-populated by Step 1.5 of this skill (Full mode); left empty by Fast-PoC.
 12. **Production Readiness** — target posture, must-have pillars, residency, RTO/RPO, SLA, incident owner, pricing plan, model list, waivers, Defender/Policy floor. Includes a **`load_profile{}`** sub-block. When a `qualification/sizing-manifest.json` exists (from `threadlight-qualify`), **seed `load_profile{}` from its normalized load profile instead of repeating the interview**; otherwise the `threadlight-consumption-iq` wizard fills it in on first run (see `references/speckit-template.md § 12`).
 13. **Assumptions & Open Questions** — what's given, what needs stakeholder input
 14. **Value Model** — `value_model.cost.{maturity_policy, success_event, baseline, accounting}`, the cost-actuals reconciliation contract. **INPUT CONTRACT for the design → deploy value-model shape check**, enforced by the repo's own CI — `scripts/ci/check_pilot_contract.py`'s `VALUE_MODEL_MARKERS` (opt-in via `--require-value-model`) is a repo-side CI script, not a plugin-local runtime dependency of this skill. See `references/speckit-template.md § 14` for the blank shape and `references/value-model-schema.md` for the field-by-field schema, bounds, and rationale. *Required (as a blank shape, never omitted) for every process; always generated, never silently defaulted.*
@@ -2409,7 +2463,7 @@ The spec is durable and runtime-agnostic. You can derive different implementatio
 | `specs/SPEC.md` § 8b | `threadlight-workspace-ui` | Workspace shape — case-list / dashboard / console / kanban |
 | `specs/SPEC.md` § 9 KPI table | `microsoft-foundry` continuous loop | BR → KPI mapping for week-over-week dashboards |
 | `specs/SPEC.md` § 10b | `threadlight-event-triggers` | Receiver type + idempotency + dead-letter rule |
-| `specs/SPEC.md` § 11b | `threadlight-deploy` Citadel handoff + `threadlight-citadel-spoke` | Governance posture — citadel.required flag |
+| `specs/SPEC.md` § 11b | `threadlight-deploy` Citadel handoff + `threadlight-citadel-spoke` | Governance posture — `governance_hub.required`, `model_traffic_via_hub` and the SE's `copilot_sdk_model_route` (Citadel model-path gate) |
 | `specs/SPEC.md` § 11c | `threadlight-deploy/references/azd-modules` Bicep module library + `threadlight-deploy` composer | Tech stack module selectors — which Bicep modules to wire |
 | `specs/SPEC.md` § 11d | `threadlight-demo-data-factory` | Demo data realism rules — volumes, distribution, golden cases |
 | `specs/sample-data/{entity}.json` | `threadlight-mcp-aca` Option D + `threadlight-demo-data-factory` | Seed data for mock MCP server |
