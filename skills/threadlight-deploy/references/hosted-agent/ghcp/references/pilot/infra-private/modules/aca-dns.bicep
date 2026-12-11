@@ -6,6 +6,8 @@ param staticIp string
 param vnetId string
 @description('Also link the zone to this VNet (landing zone: the hub VNet whose resolver serves the spoke).')
 param extraLinkVnetId string = ''
+@description('The ACA VNet when the environment runs in another region (acaLocation): apps there resolve each other too.')
+param acaVnetId string = ''
 param token string
 param tags object
 
@@ -27,6 +29,13 @@ resource hubLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-
   name: 'link-hub-${token}'
   location: 'global'
   properties: { virtualNetwork: { id: extraLinkVnetId }, registrationEnabled: false }
+}
+
+resource acaLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = if (!empty(acaVnetId)) {
+  parent: zone
+  name: 'link-aca-${token}'
+  location: 'global'
+  properties: { virtualNetwork: { id: acaVnetId }, registrationEnabled: false }
 }
 
 resource wildcard 'Microsoft.Network/privateDnsZones/A@2020-06-01' = {

@@ -11,6 +11,12 @@
 // role-assignment right restricted by condition to the roles azd and the
 // postdeploy hook grant (Cognitive Services OpenAI User, Foundry User, AcrPull,
 // Container Registry Repository Reader).
+// Contributor stays because `azd deploy` from this host runs the ACR remote
+// build, updates the MCP container app and reads the resource group's
+// deployments, and no narrower role set has been verified live for that path.
+// The assignment carries a `threadlight-declared-exception:` description, which
+// threadlight-production-ready reports as a declared exception, not a gap.
+// Delete the operator host (or this assignment) before production.
 param location string
 param token string
 param tags object
@@ -81,6 +87,7 @@ resource account 'Microsoft.CognitiveServices/accounts@2025-04-01-preview' exist
 resource rgContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(resourceGroup().id, vm.id, roleContributor)
   properties: {
+    description: 'threadlight-declared-exception: pilot operator host; azd deploy from inside the VNet (ACR remote build, MCP container app update, deployment reads) needs Contributor on this resource group; no narrower role set is live-verified. Remove with the operator host before production.'
     principalId: vm.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleContributor)
