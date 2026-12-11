@@ -128,7 +128,7 @@ re-run this skill to verify.
 
 _v1: high-level reminders only. For deep PAYG vs PTU analysis, run `paygo-ptu-cost-analyzer`._
 
-- Pricing plan declared in SPEC § 10: `{pricing_plan_declared}`.
+- Pricing plan declared in SPEC: `{pricing_plan_declared}`.
 - Budget alerts wired: `{budget_alerts_wired}`.
 - Forecast manifest: `specs/cost-manifest.json`.
 - Reconciled actuals bundle: `specs/cost-reconciliation-manifest.json` + `specs/cost-actuals-manifest.json`.

@@ -15,7 +15,7 @@ description: >
   groundedness, relevance, or regression evals (threadlight-evals); token-level
   model content filtering (Azure AI Content Safety).
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # Threadlight Red Team — run adversarial safety evidence

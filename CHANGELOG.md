@@ -7,6 +7,63 @@ field.
 
 ## [Unreleased]
 
+### 2.85.0: fixes from the December field test (gap review A1-A13, B1-B9, C1-C4)
+
+- **Why.** An end-to-end test on 10 Dec (HR policy pilot, Fast-PoC and Full,
+  private profile, unattended agent runs, n=1 each) reached a deployed private
+  pilot in both arms, but hit seams between skills, ACA capacity and noisy
+  production-ready findings. Every item was re-checked on 2.84.0 before fixing.
+- **Production-ready precision** (`threadlight-production-ready` 0.18.0). The
+  SPEC § 12 parser reads the design template (`- **rto**: \`4h\``) and SRE-001
+  rejects `TBD`; HITL counts only real approval gates and HITL-101..103 are
+  not-applicable without them; COST-001 reads the template's pricing plan; ARM
+  `condition` is honoured and a keyless design without Key Vault makes the KV
+  checks not-applicable; NET-502 is `not-verified`; vendored catalog copies are
+  not scanned; SEC-007 reads git-tracked files only and ignores the App Insights
+  connection string; `[ctx] probe-sub=` shows the probe subscription and a live
+  run stops on a mismatch with the azd env. New IAM-010 (MCP without auth inside
+  the VNet: fine for a pilot, blocks production; 201 findings). Role assignments
+  described `threadlight-declared-exception:` are reported, not must-fix. An
+  end-to-end test runs the filled SPEC template through every pillar.
+- **Design and Citadel** (`threadlight-design` 1.16.0, `threadlight-citadel-spoke`
+  2.1.0). When SPEC § 11b makes the hub mandatory for model traffic and the
+  framework is the Copilot SDK, design stops for a choice (MAF or a declared
+  route); the spoke no longer imposes Option B on that runtime, and the keyless
+  Entra-token route is documented as not proven. Copilot SDK + Responses is an
+  explicit design question (the GHCP template serves Invocations only). Private
+  profile + demo asks for the access path (SPEC § 13). Option C warns that the
+  APIM key stays in deployment history. SPEC § 11f gains `mcp_auth`.
+- **Deploy and generate-only** (`threadlight-deploy` 1.11.0,
+  `threadlight-workspace-ui` 1.2.0, `threadlight-safe-check` 1.5.0,
+  `threadlight-ground` 0.2.2). The official `foundry-iq` skill owns the
+  knowledge base, and `scripts/foundry_iq_setup.py` is generated when § 11c
+  selects `foundry-iq-index`. A ready `chat` workspace shape is generated only
+  when SPEC § 8 declares a web channel (never for voice, Teams or API-only).
+  postdeploy skips the agent grant on service-only deploys; `vnet_run sync`
+  merges host-only `AGENT_*`/`SERVICE_*` values; safe-check records a private
+  channel as not reachable from here instead of a gap; the MCP cold-start gotcha
+  says it yields an error answer, and DEPLOY.md gets a warm-up before demos.
+  Citadel handoff follows SPEC § 11b. Full mode enables ops alerts and, for
+  grounded pilots, document attack detection.
+- **Pilot infrastructure and region** (`threadlight-auto` 1.5.0). Optional
+  `acaLocation` moves only the Container Apps environment to a peered VNet in
+  another region (region in the name), with a capacity probe and F-24. Fallback
+  follows the SPEC: automatic and recorded for demo-sandbox/customer-pilot, same
+  geography when a residency is declared, stop and ask for production-bound; the
+  F-03 quota fallback is constrained the same way. Model deployments declare
+  `raiPolicyName`; optional ops alerts, action group and budget; Key Vault purge
+  protection; the jumpbox Contributor is a declared exception.
+- **Evals and red team** (`threadlight-evals` 0.5.0, `threadlight-redteam`
+  0.3.0). EVAL-104 needs a real alert artifact, not prose, and the Copilot
+  runtime cache is ignored. The red-team report records the evidence source per
+  category; a shipped deterministic reference probe does not count refusals as
+  injections; scans without a declared tool are `not-verified`.
+- **Not verified / out of scope.** No Azure resource or live run: the keyless
+  Citadel route for the Copilot SDK, peerings after re-provision, the budget
+  start date and the jumpbox minimal-role set remain unproven. The same
+  APIM-key fix is needed in the personal `citadel-spoke-onboarding` skill
+  (outside this repo).
+
 ### 2.84.0: Foundry autopilot blueprints (preview), opt-in guidance and offline checks
 
 - **Why.** Foundry now documents autopilots: a hosted agent published as a

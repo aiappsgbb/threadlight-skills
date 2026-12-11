@@ -13,7 +13,7 @@ description: >-
   threadlight-mcp-aca); non-Threadlight GHCP runtime (see references/hosted-agent/ghcp); azd tenant
   isolation (use threadlight-tenant-isolation).
 metadata:
-  version: "1.10.0"
+  version: "1.11.0"
 ---
 
 # Foundry Hosted Agent Deploy

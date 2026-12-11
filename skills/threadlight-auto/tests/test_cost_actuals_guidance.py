@@ -65,8 +65,8 @@ CONSUMPTION_IQ = (
     REPO / "skills" / "threadlight-consumption-iq" / "scripts" / "consumption_iq.py"
 )
 
-AUTO_VERSION = "1.4.3"
-PROD_VERSION = "0.17.1"
+AUTO_VERSION = "1.5.0"
+PROD_VERSION = "0.18.0"
 
 # The stage list is a contract, not an implementation detail: production-ready,
 # the Canvas control plane, and the state schema all key off these names.

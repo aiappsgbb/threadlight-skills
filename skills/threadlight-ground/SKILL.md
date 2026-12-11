@@ -17,7 +17,7 @@ description: >-
   knowledge_sources gate. DO NOT USE FOR: Foundry IQ retrieval, quality
   scoring, live probes, cross-leg readiness gating.
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
 ---
 
 # Threadlight Ground — prove the retrieval is safe, not just plausible

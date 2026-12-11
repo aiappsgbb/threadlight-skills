@@ -385,7 +385,7 @@ flowchart LR
 
 _v1: high-level reminders only. For deep PAYG vs PTU analysis, run `paygo-ptu-cost-analyzer`._
 
-- Pricing plan declared in SPEC § 10: yes
+- Pricing plan declared in SPEC: yes
 - Budget alerts wired: no / not-verified
 
 ## 8. Outcome KPI scorecard

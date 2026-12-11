@@ -13,7 +13,7 @@ description: >-
   microsoft-foundry), a standalone AI Gateway or token limit policy (use
   azure-aigateway).
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
   provenance: "awesome-gbb@7f1de882 (MIT) — see PROVENANCE.md"
 ---
 

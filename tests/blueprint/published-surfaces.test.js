@@ -39,7 +39,7 @@ function extractProducerSectionHeading(text, number) {
 // The single release contract these publication assertions are built from.
 // expectedPipelineSkillCount counts every skill except the threadlight-auto
 // planner, so expectedSkillCount is always expectedPipelineSkillCount + 1.
-const expectedVersion = '2.84.0';
+const expectedVersion = '2.85.0';
 const expectedSkillCount = 28;
 const expectedPipelineSkillCount = 27;
 
@@ -432,7 +432,7 @@ test('cost and readiness skill docs publish the current evidence contracts', () 
   assert.doesNotMatch(handoffCurrentSection, /v0\.3\.0/i);
 
   assert.match(reportTemplate, /reconciled Azure actuals/i);
-  assert.match(reportTemplate, /Pricing plan declared in SPEC § 10: `\{pricing_plan_declared\}`\./);
+  assert.match(reportTemplate, /Pricing plan declared in SPEC: `\{pricing_plan_declared\}`\./);
   assert.match(reportTemplate, /Budget alerts wired: `\{budget_alerts_wired\}`\./);
   assert.match(reportTemplate, /Forecast manifest: `specs\/cost-manifest\.json`\./);
   assert.match(reportTemplate, /Reconciled actuals bundle: `specs\/cost-reconciliation-manifest\.json` \+ `specs\/cost-actuals-manifest\.json`\./);

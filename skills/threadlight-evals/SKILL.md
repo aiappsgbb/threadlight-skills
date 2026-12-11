@@ -16,7 +16,7 @@ description: >-
   batch or continuous eval, evaluator or dataset authoring outside a
   Threadlight pilot — use microsoft-foundry.
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Threadlight Evals — run continuous evals, then prove they ran

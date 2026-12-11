@@ -16,7 +16,7 @@ description: >
   DO NOT USE FOR: per-stage control (use threadlight-design / -deploy /
   -safe-check directly), production CI/CD, Foundry autopilot (use threadlight-deploy).
 metadata:
-  version: "1.4.3"
+  version: "1.5.0"
 ---
 
 # `threadlight-auto` — Full-auto Threadlight driver
