@@ -13,7 +13,7 @@ holds a token.
 | `requirements.txt` | `src/workspace/requirements.txt` | Exact top-level pins, **including `aiohttp`** (`azure.identity.aio` needs it; without it the container crash-loops) |
 | `requirements.lock` | `src/workspace/requirements.lock` | sha256-hashed lock compiled from `requirements.txt` (linux x86_64, CPython 3.12); the image installs it with `--require-hashes` |
 | `Dockerfile` | `src/workspace/Dockerfile` | MCR Python base, non-root, uvicorn on 8080; build context is the repo root |
-| `workspace.bicep` | `infra/modules/workspace.bicep` | Container App + its own identity: AcrPull on the registry, Foundry User on the project, nothing else |
+| `workspace.bicep` | `infra/modules/workspace.bicep` | Container App + its own identity: AcrPull on the registry, Foundry User on the project (granted by the caller instead with `assignProjectRole: false`, for a reused project in another resource group), nothing else |
 
 ## Contract
 

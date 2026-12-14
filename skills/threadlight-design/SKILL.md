@@ -16,7 +16,7 @@ description: >
   DO NOT USE FOR: running existing skills, executing code, deploying (use threadlight-deploy),
   general Q&A, internal Microsoft tooling automation, generic chatbot prototyping.
 metadata:
-  version: "1.17.0"
+  version: "1.18.0"
 ---
 
 # Threadlight Design
@@ -205,6 +205,7 @@ report.
 | Network | Public endpoints (`threadlight-deploy` `--profile fast-poc`, its default). The chat page has no sign-in: its ingress is the IP allow-list, set to the SE's laptop IP | § 11f `networking: private-required` (`--profile private`) only when the brief asks for a private network |
 | Data | Synthetic sample data (§ 11d) and `specs/knowledge/` documents written for the demo | A real source named in the brief, recorded in § 5 / § 7 |
 | Model path | Direct to the Foundry project, no gateway (§ 11b off) | Citadel or another AI gateway only when the brief asks for it (§ 11b, Citadel model-path gate) |
+| Foundry project | A Foundry project named in the brief or given by the SE is reused by default: write its resource id to § 11f `existing_foundry_project` and the model deployment to use to `existing_model_deployment` (ask for the deployment only when it is not given: the answer changes what gets built), and an AI Search service to `existing_search_service`. `threadlight-deploy` references them instead of creating new ones. None given: a new project and model | `existing_foundry_project: null` (deploy `--existing-project none`) for a new project; the private profile cannot reuse one (network injection is set when an account is created) |
 
 Do not ask the SE to confirm each default one by one: show them once, in the
 Step 3 confirmation (Full) or the closing summary (Fast-PoC), as part of the

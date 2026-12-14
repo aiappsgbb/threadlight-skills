@@ -16,7 +16,7 @@ description: >
   DO NOT USE FOR: per-stage control (use threadlight-design / -deploy /
   -safe-check directly), production CI/CD, Foundry autopilot (use threadlight-deploy).
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 
 # `threadlight-auto` — Full-auto Threadlight driver
@@ -302,6 +302,11 @@ and see the sources."* Pass the sentence to `threadlight-design` as it is:
 - Use `--profile private`, an API-only, voice, Teams or email channel, or
   Citadel only when the brief asks for them (or the structured fields below
   set them).
+- An existing Foundry project named in the brief or given by the SE (and its
+  model deployment, and an AI Search service) is reused by default: design
+  writes it to SPEC § 11f `existing_foundry_project` / `existing_model_deployment`
+  / `existing_search_service` and deploy references it instead of creating one
+  (Fast-PoC profile only).
 
 ### Structured (power-user override)
 
@@ -317,6 +322,10 @@ Use threadlight-auto with:
   mode: full                     # full | fast-poc
   channel: teams                 # web | voice | teams | email | api-only | none
   network: private-required      # public | private-required  (deploy --profile private)
+  foundry_project: /subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.CognitiveServices/accounts/<account>/projects/<project>
+                                 # reuse it (SPEC § 11f existing_foundry_project); none: a new project
+  model_deployment: gpt-6-luna   # its deployment to use (existing_model_deployment; needed with foundry_project)
+  search_service: /subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.Search/searchServices/<name>
   gateway: citadel               # none | citadel
   workiq: skip                   # auto (default) | skip
 ```
@@ -473,7 +482,24 @@ probes ran) and writes the plan plus a `run` block to
 | `STATUS: done \| demo: https://<WORKSPACE_FQDN>/` | 0 | Give the closing report below. |
 
 `| demo: <url>` is appended to every status line as soon as the azd env has
-`WORKSPACE_FQDN`, so the SE can open the chat while checks still run.
+`WORKSPACE_FQDN`, so the SE can open the chat while checks still run. The demo
+link comes right after `deploy` (and `safe_check`), before the advisory stages
+(`cost_projection`, `agentops`, `evals`, `redteam`).
+
+- **Fast first answer.** Deploy reuses the Foundry project, model deployment
+  and AI Search the brief names or the SE gives (SPEC § 11f `existing_*`,
+  threadlight-deploy generate-only), so `azd up` does not create a new account,
+  project or model. Right after `azd up`, ask one demo question
+  (`azd ai agent invoke <agent> "<question>"`, the warm-up) and record it:
+  `orchestrator.py --workspace <pilot> --run --first-answer invoke` (or
+  `--first-answer demo-check` for an answer seen in the chat page).
+- **Timing.** Every `--run` updates `.threadlight/auto-timing.json`: when the
+  run started, each handed-off stage's `started_at` (first handoff) and
+  `ended_at` (the first `--run` that finds its evidence passing), the preflight
+  probes, `demo_link_at`, `first_answer` (the first `--first-answer`, otherwise
+  the invoke evidence) and `time_to_first_answer_seconds`. The done status adds
+  `| first answer after <m>m <s>s`. It is the before/after measure of a live
+  run; it does not prove a speed-up by itself.
 
 - **Resume.** A dropped session needs nothing special: call `--run` again. Each
   call replans from the artifacts on disk (`.threadlight/auto-state.json`, the

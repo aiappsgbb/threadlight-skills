@@ -17,8 +17,8 @@ GUIDE = ROOT / "skills/threadlight-deploy/references/presenter-adoption.md"
 
 def test_adoption_release_versions_and_limits():
     for skill, version in {
-        "threadlight-deploy": "1.12.0",
-        "threadlight-workspace-ui": "1.3.0",
+        "threadlight-deploy": "1.13.0",
+        "threadlight-workspace-ui": "1.4.0",
         "threadlight-demo-data-factory": "1.0.2",
     }.items():
         text = (ROOT / "skills" / skill / "SKILL.md").read_text()

@@ -2119,6 +2119,9 @@ def execute(workspace: Path, worker, state_path: Path | None = None) -> dict[str
 # stopped and a completed deployment is never provisioned again.
 
 HANDOFF = "handoff"
+TIMING_PATH = ".threadlight/auto-timing.json"
+TIMING_SCHEMA = "threadlight-auto-timing/v1"
+FIRST_ANSWER_SOURCES = ("invoke", "demo-check")
 EXIT_WAITING = 3
 MAX_HANDOFFS = 3
 PREFLIGHT_CACHE_SECONDS = 60 * 60
@@ -2135,7 +2138,9 @@ STAGE_HANDOFFS = {
     "presenter_package": {"skill": "threadlight-deploy", "do": "record the exact native package evidence "
                           "(docs/presenter-ready.md)"},
     "deploy": {"skill": "threadlight-deploy", "do": "generate and run azd up in the existing azd env "
-               "(a resumed run reuses it; never create a second env)", "complete_stage": "deploy"},
+               "(a resumed run reuses it; never create a second env; generate-only reuses the Foundry project, "
+               "model deployment and AI Search named in SPEC § 11f); then ask one demo question "
+               "(azd ai agent invoke) and record it with --run --first-answer invoke", "complete_stage": "deploy"},
     "governance_probe": {"skill": "threadlight-safe-check", "do": "run the explicit collector with "
                          ".threadlight/governance-probe.json", "complete_stage": "governance_probe"},
     "safe_check": {"skill": "threadlight-safe-check", "do": "phase=post-deploy; writes tests/postdeploy-manifest.json"},
@@ -2196,12 +2201,13 @@ def _preflight(workspace: Path, options: dict[str, Any]) -> dict[str, Any]:
 
 
 def run_to_end(workspace: Path, state_path: Path | None, *, preflight_options: dict[str, Any] | None = None,
-               skip_preflight: bool = False, retry_stage: str | None = None, command: str = "orchestrator.py --run") -> dict[str, Any]:
+               skip_preflight: bool = False, retry_stage: str | None = None, command: str = "orchestrator.py --run",
+               first_answer: str | None = None) -> dict[str, Any]:
     next_path = workspace / DEFAULT_NEXT_PATH
     previous = (_parse_json_object(next_path) or {}).get("run") or {}
     report = decide(workspace, state_path)
     governed = "governance_probe" in report["stages"]
-    run: dict[str, Any] = {"preflight": None}
+    run: dict[str, Any] = {"preflight": None, "_first_answer": first_answer}
 
     deploy_pending = any(d["stage"] == "deploy" and d["decision"] != "skip" for d in report["decisions"])
     if skip_preflight:
@@ -2209,7 +2215,10 @@ def run_to_end(workspace: Path, state_path: Path | None, *, preflight_options: d
     elif report["next_action"]["type"] == "hard_stop":
         run["preflight"] = "not run (hard stop first)"
     elif deploy_pending:
+        probes_started = datetime.now(timezone.utc).isoformat()
         probes = _preflight(workspace, preflight_options or {})
+        if not probes.get("reused"):
+            run["_probes"] = {"started_at": probes_started, "ended_at": datetime.now(timezone.utc).isoformat()}
         run["preflight"] = probes["status"] + (" (reused)" if probes.get("reused") else "")
         run["preflight_lines"] = _preflight_module().format_lines(probes)
         if probes["status"] == "blocked":
@@ -2256,6 +2265,11 @@ def run_to_end(workspace: Path, state_path: Path | None, *, preflight_options: d
     return _finish(workspace, final, run)
 
 
+def _duration(seconds: float) -> str:
+    minutes, rest = divmod(int(round(seconds)), 60)
+    return f"{minutes // 60}h {minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m {rest:02d}s"
+
+
 def status_line(run: dict[str, Any]) -> str:
     head = {"done": "done", "waiting": f"waiting on {run['stage']}", "blocked": f"blocked at {run['stage']}"}[run["status"]]
     parts = [f"STATUS: {head}"]
@@ -2263,11 +2277,68 @@ def status_line(run: dict[str, Any]) -> str:
         parts.append(f"next step: {run['next_step']}")
     if run.get("demo"):
         parts.append(f"demo: {run['demo']}")
+    first = (run.get("timing") or {}).get("time_to_first_answer_seconds")
+    if run["status"] == "done" and first is not None:
+        parts.append(f"first answer after {_duration(first)} ({TIMING_PATH})")
     return " | ".join(parts)
+
+
+def _elapsed(start: str | None, end: str | None) -> float | None:
+    a, b = _parse_iso(start or ""), _parse_iso(end or "")
+    return round((b - a).total_seconds(), 1) if a and b else None
+
+
+def record_timing(workspace: Path, report: dict[str, Any], run: dict[str, Any], *,
+                  first_answer: str | None = None, probes: dict[str, str] | None = None) -> dict[str, Any]:
+    """The before/after metric of v6 item 5, in .threadlight/auto-timing.json.
+
+    A stage starts when `--run` first hands it to the agent and ends at the first
+    `--run` that finds its evidence passing. The first answer is the first
+    `--first-answer invoke|demo-check`, else the invoke evidence (docs/invoke-results.md).
+    """
+    path = workspace / TIMING_PATH
+    timing = _parse_json_object(path) or {}
+    if timing.get("schema") != TIMING_SCHEMA or not isinstance(timing.get("stages", {}), dict):
+        timing = {"schema": TIMING_SCHEMA}
+    now = datetime.now(timezone.utc).isoformat()
+    timing.setdefault("started_at", now)
+    stages = timing.setdefault("stages", {})
+    if probes:
+        stages["preflight_probes"] = {**probes, "attempts": int((stages.get("preflight_probes") or {}).get("attempts") or 0) + 1}
+    passing = {d["stage"] for d in report.get("decisions", []) if d["decision"] == "skip"}
+    for name, entry in stages.items():
+        if isinstance(entry, dict) and entry.get("started_at") and not entry.get("ended_at") and name in passing:
+            entry["ended_at"] = now
+    if run.get("status") == "waiting" and run.get("stage"):
+        entry = stages.get(run["stage"]) if isinstance(stages.get(run["stage"]), dict) else None
+        if not entry or entry.get("ended_at"):
+            stages[run["stage"]] = {"started_at": now, "ended_at": None,
+                                    "attempts": int((entry or {}).get("attempts") or 0) + 1}
+    if run.get("demo") and not timing.get("demo_link_at"):
+        timing["demo_link_at"] = now
+    if not timing.get("first_answer"):
+        if first_answer:
+            timing["first_answer"] = {"at": now, "source": first_answer}
+        elif "invoke" in passing and (workspace / "docs" / "invoke-results.md").is_file():
+            written = datetime.fromtimestamp((workspace / "docs" / "invoke-results.md").stat().st_mtime, timezone.utc)
+            start = _parse_iso(timing["started_at"])
+            timing["first_answer"] = {"at": max(written, start).isoformat() if start else written.isoformat(),
+                                      "source": "invoke"}
+    if run.get("status") == "done" and not timing.get("finished_at"):
+        timing["finished_at"] = now
+    timing["time_to_demo_link_seconds"] = _elapsed(timing["started_at"], timing.get("demo_link_at"))
+    timing["time_to_first_answer_seconds"] = _elapsed(timing["started_at"], (timing.get("first_answer") or {}).get("at"))
+    timing["updated_at"] = now
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(timing, indent=2) + "\n", encoding="utf-8")
+    return {"file": TIMING_PATH, "time_to_demo_link_seconds": timing["time_to_demo_link_seconds"],
+            "time_to_first_answer_seconds": timing["time_to_first_answer_seconds"]}
 
 
 def _finish(workspace: Path, report: dict[str, Any], run: dict[str, Any]) -> dict[str, Any]:
     run["demo"] = demo_url(workspace)
+    run["timing"] = record_timing(workspace, report, run, first_answer=run.pop("_first_answer", None),
+                                  probes=run.pop("_probes", None))
     run["line"] = status_line(run)
     run["updated_at"] = datetime.now(timezone.utc).isoformat()
     next_path = workspace / DEFAULT_NEXT_PATH
@@ -2332,13 +2403,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--skip-preflight", action="store_true", help="With --run: skip every preflight probe")
     p.add_argument("--retry-stage", metavar="STAGE",
                    help="With --run: hand a stalled stage to the agent again after fixing it")
+    p.add_argument("--first-answer", choices=FIRST_ANSWER_SOURCES,
+                   help="With --run: record the first successful answer (an agent invoke or the demo check) "
+                        f"in {TIMING_PATH}; only the first one counts")
     _preflight_module().add_arguments(p)
     args = p.parse_args(argv)
     if args.run and args.dry_run:
         p.error("--run cannot be combined with --dry-run")
-    if not args.run and (args.skip_preflight or args.retry_stage or args.skip_probe
+    if not args.run and (args.skip_preflight or args.retry_stage or args.skip_probe or args.first_answer
                          or args.region or args.model or args.subscription):
-        p.error("--skip-preflight, --retry-stage, --skip-probe, --region, --model and --subscription need --run")
+        p.error("--skip-preflight, --retry-stage, --first-answer, --skip-probe, --region, --model and "
+                "--subscription need --run")
 
     workspace = Path(args.workspace).resolve()
     if not workspace.is_dir():
@@ -2375,7 +2450,7 @@ def main(argv: list[str] | None = None) -> int:
         command += "".join(f" --skip-probe {probe}" for probe in args.skip_probe)
         command += " --skip-preflight" if args.skip_preflight else ""
         run = run_to_end(workspace, state_path, preflight_options=options, skip_preflight=args.skip_preflight,
-                         retry_stage=args.retry_stage, command=command)
+                         retry_stage=args.retry_stage, command=command, first_answer=args.first_answer)
         if args.output == "json":
             print(json.dumps(run, indent=2))
             print(run["line"], file=sys.stderr)

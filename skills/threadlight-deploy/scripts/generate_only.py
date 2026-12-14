@@ -26,6 +26,13 @@ hosted agent, with the reasons printed (``skills/_shared/agent_type_policy.py``)
 Usage::
 
     python generate_only.py --project <workspace> [--force]
+        [--existing-project <resource id> --existing-model-deployment <name>] [--existing-search <resource id>]
+
+Reuse (v6 item 5, Fast-PoC profile only): the existing Foundry project, model
+deployment and AI Search service are referenced (Bicep ``existing``) and get only
+role assignments; nothing is created or changed there. SPEC § 11f
+``existing_foundry_project`` / ``existing_model_deployment`` /
+``existing_search_service`` are the defaults; a flag wins, ``none`` turns one off.
 
 Exit codes: 0 generated, 2 invalid workspace, 4 prompt, voice or opted-in harness agent requested,
 5 would overwrite generated files (re-run with ``--force``), 6 a design-owned
@@ -56,6 +63,7 @@ DEPLOY = HERE.parent
 GHCP = DEPLOY / "references" / "hosted-agent" / "ghcp" / "references"
 PILOT = GHCP / "pilot"
 PRIVATE_INFRA = PILOT / "infra-private"
+REUSE_INFRA = PILOT / "infra-reuse"
 GEN = DEPLOY / "references" / "generate-only"
 PROFILES = ("fast-poc", "private")
 MODEL_GATEWAYS = ("none", "apim", "external")
@@ -781,6 +789,257 @@ def demo_default_channel(spec: str) -> str | None:
     return DEMO_DEFAULT_CHANNEL
 
 
+# --- reuse what exists (v6 item 5) -------------------------------------------------
+# An existing Foundry project + model deployment, and an existing AI Search
+# service, named by flag or in SPEC § 11f. The generated Bicep references them
+# (`existing`) and adds only role assignments; nothing is created or changed there.
+VNET_LEARN = "https://learn.microsoft.com/azure/foundry/agents/how-to/virtual-networks"
+REUSE_SPEC_KEYS = {"project": "existing_foundry_project", "model_deployment": "existing_model_deployment",
+                   "search": "existing_search_service"}
+REUSE_FLAGS = {"project": "--existing-project", "model_deployment": "--existing-model-deployment",
+               "search": "--existing-search"}
+_SUB_RG = r"/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/([\w.()-]{1,90})/providers/"
+PROJECT_RESOURCE_ID = re.compile(
+    _SUB_RG + r"Microsoft\.CognitiveServices/accounts/([A-Za-z0-9][A-Za-z0-9-]{1,63})/projects/([A-Za-z0-9][\w.-]{1,63})",
+    re.I)
+SEARCH_RESOURCE_ID = re.compile(_SUB_RG + r"Microsoft\.Search/searchServices/([a-z0-9][a-z0-9-]{1,59})", re.I)
+DEPLOYMENT_NAME = re.compile(r"[A-Za-z0-9][\w.-]{0,63}")
+
+
+def resolve_reuse(spec: str, given: dict[str, str | None] | None = None) -> dict[str, dict[str, str]]:
+    """Reuse inputs: a flag wins over SPEC § 11f; ``none`` turns a SPEC value off."""
+    out: dict[str, dict[str, str]] = {}
+    for key, spec_key in REUSE_SPEC_KEYS.items():
+        flag = (given or {}).get(key)
+        if flag is not None:
+            value, source = flag.strip().strip("`"), f"`{REUSE_FLAGS[key]}`"
+            value = "" if value.lower() in ("none", "null") else value
+        else:
+            value, source = (_spec_scalar(spec, spec_key) or "").strip("`"), f"SPEC § 11f `{spec_key}`"
+        if value:
+            out[key] = {"value": value, "source": source}
+    # `--existing-project none` turns off the SPEC's project, and with it the SPEC's deployment in that project.
+    if (given or {}).get("project") is not None and "project" not in out \
+            and out.get("model_deployment", {}).get("source", "").startswith("SPEC"):
+        out.pop("model_deployment")
+    if "project" in out and not PROJECT_RESOURCE_ID.fullmatch(out["project"]["value"]):
+        raise WorkspaceError(f"{out['project']['source']} must be a Foundry project resource id: /subscriptions/<id>/"
+                             "resourceGroups/<rg>/providers/Microsoft.CognitiveServices/accounts/<account>/projects/"
+                             f"<project>, got {out['project']['value']!r}")
+    if "search" in out and not SEARCH_RESOURCE_ID.fullmatch(out["search"]["value"]):
+        raise WorkspaceError(f"{out['search']['source']} must be an AI Search resource id: /subscriptions/<id>/"
+                             "resourceGroups/<rg>/providers/Microsoft.Search/searchServices/<name>, got "
+                             f"{out['search']['value']!r}")
+    if "model_deployment" in out and not DEPLOYMENT_NAME.fullmatch(out["model_deployment"]["value"]):
+        raise WorkspaceError(f"{out['model_deployment']['source']} must be a model deployment name, got "
+                             f"{out['model_deployment']['value']!r}")
+    if "model_deployment" in out and "project" not in out:
+        raise WorkspaceError("--existing-model-deployment (SPEC § 11f existing_model_deployment) needs "
+                             "--existing-project (existing_foundry_project): the deployment lives in that project's "
+                             "Foundry account")
+    if "project" in out and "model_deployment" not in out:
+        raise WorkspaceError("--existing-project (SPEC § 11f existing_foundry_project) needs "
+                             "--existing-model-deployment (existing_model_deployment): generate-only never creates or "
+                             "changes a model deployment in an account it did not create. Name the deployment to "
+                             "reuse, or pass --existing-project none to provision a new project and model")
+    return out
+
+
+def _resource_parts(resource_id: str) -> tuple[str, str, str]:
+    """(resource group, account or service, project or '') of a validated resource id."""
+    parts = resource_id.split("/")
+    return parts[4], parts[8], parts[10] if len(parts) > 10 else ""
+
+
+_REUSE_FOUNDRY_START = "resource account 'Microsoft.CognitiveServices/accounts@2025-04-01-preview' = {"
+_REUSE_FOUNDRY_END = "// ------------------------------------------------------------ alerts (Full) --"
+_REUSE_DEPLOYER_START = "// The deployer needs a Foundry data-plane role at project scope before"
+_REUSE_DEPLOYER_END = "// Foundry injects APPLICATIONINSIGHTS_CONNECTION_STRING"
+# An existing deployment is a fixed choice; 'fixed' also stays a valid modelStrategy
+# when azd feeds the output back through ${AZURE_AI_MODEL_STRATEGY}.
+_REUSE_OUTPUTS = (
+    ("output AZURE_AI_MODEL_DEPLOYMENT_NAME string = useRouter ? router.name : modelName",
+     "output AZURE_AI_MODEL_DEPLOYMENT_NAME string = existingDeployment.name"),
+    ("output AZURE_AI_MODEL_WIRE_API string = useRouter ? 'completions' : 'responses'",
+     "output AZURE_AI_MODEL_WIRE_API string = existingModelWireApi"),
+    ("output AZURE_AI_FIXED_MODEL_DEPLOYMENT_NAME string = modelName",
+     "output AZURE_AI_FIXED_MODEL_DEPLOYMENT_NAME string = existingDeployment.name"),
+    ("output AZURE_AI_MODEL_STRATEGY string = modelStrategy", "output AZURE_AI_MODEL_STRATEGY string = 'fixed'"),
+)
+_REUSE_FOUNDRY = """// --- __MARKER__: reused Foundry project and model deployment (v6 item 5) ---
+// The account, project and model deployment already exist: this template
+// references them (`existing`) and never creates or changes them, so it writes no
+// guardrail policy and no capacity (the reused deployment keeps its own). Only
+// role assignments are added on them, by modules/existing-foundry-access.bicep
+// deployed in their resource group. The model parameters above stay declared
+// (main.parameters.json sets them) and are unused here.
+@description('Existing Foundry project resource id: /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.CognitiveServices/accounts/<account>/projects/<project>.')
+param existingProjectId string
+
+@description('Existing model deployment in that account: the agent model and the eval judge.')
+param existingModelDeployment string
+
+@description('Wire API of the reused deployment: responses for a model, completions for a model router.')
+@allowed([ 'responses', 'completions' ])
+param existingModelWireApi string = 'responses'
+
+var existingParts = split(existingProjectId, '/')
+var existingSubscriptionId = existingParts[2]
+var existingResourceGroup = existingParts[4]
+
+resource account 'Microsoft.CognitiveServices/accounts@2025-04-01-preview' existing = {
+  name: existingParts[8]
+  scope: resourceGroup(existingSubscriptionId, existingResourceGroup)
+}
+
+resource project 'Microsoft.CognitiveServices/accounts/projects@2025-04-01-preview' existing = {
+  parent: account
+  name: existingParts[10]
+}
+
+resource existingDeployment 'Microsoft.CognitiveServices/accounts/deployments@2025-10-01-preview' existing = {
+  parent: account
+  name: existingModelDeployment
+}
+
+// The deployer needs Foundry User on the project (`azd deploy` creates the hosted
+// agent) and on the account (Foundry evaluations call the judge there).
+module deployerFoundryAccess 'modules/existing-foundry-access.bicep' = if (reuseDeployerRoles && !empty(principalId)) {
+  name: 'reuse-deployer-${token}'
+  scope: resourceGroup(existingSubscriptionId, existingResourceGroup)
+  params: {
+    accountName: account.name
+    projectName: project.name
+    principalId: principalId
+    principalType: principalType
+    accountScope: true
+  }
+}
+
+"""
+_REUSE_COMMON = """
+// --- __MARKER__: reuse what exists (v6 item 5) ---
+@description('Assign the deployer its roles on the reused resources. false when it already holds them: a second assignment of the same role to the same principal under another name fails (RoleAssignmentExists).')
+param reuseDeployerRoles bool = true
+"""
+_REUSE_SEARCH = """
+@description('Existing Azure AI Search service resource id: /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Search/searchServices/<name>. Referenced, never created or changed.')
+param existingSearchId string
+
+var searchParts = split(existingSearchId, '/')
+
+resource search 'Microsoft.Search/searchServices@2024-06-01-preview' existing = {
+  name: searchParts[8]
+  scope: resourceGroup(searchParts[2], searchParts[4])
+}
+
+module searchAccess 'modules/existing-search-access.bicep' = {
+  name: 'reuse-search-${token}'
+  scope: resourceGroup(searchParts[2], searchParts[4])
+  params: {
+    searchName: search.name
+    readerPrincipalId: project.identity.principalId
+    deployerPrincipalId: reuseDeployerRoles ? principalId : ''
+    deployerPrincipalType: principalType
+  }
+}
+
+// Read by scripts/foundry_iq_setup.py (Foundry IQ knowledge base on this service).
+output AZURE_AI_SEARCH_ENDPOINT string = 'https://${search.name}.search.windows.net'
+output AZURE_AI_SEARCH_ID string = search.id
+"""
+
+
+def _cut(text: str, start: str, end: str, replacement: str) -> str:
+    if text.count(start) != 1 or text.count(end) != 1 or text.index(start) > text.index(end):
+        raise WorkspaceError("pilot infra/main.bicep changed shape; cannot apply the reuse inputs")
+    return text[:text.index(start)] + replacement + text[text.index(end):]
+
+
+def render_reuse_bicep(pilot: str, reuse: dict[str, dict[str, str]]) -> str:
+    """The pilot infra/main.bicep with the reused resources referenced instead of created."""
+    text = pilot
+    if "project" in reuse:
+        text = _cut(text, _REUSE_FOUNDRY_START, _REUSE_FOUNDRY_END, _REUSE_FOUNDRY.replace("__MARKER__", MARKER))
+        text = _cut(text, _REUSE_DEPLOYER_START, _REUSE_DEPLOYER_END,
+                    "// Deployer roles on the reused project and account: module deployerFoundryAccess above.\n\n")
+        for old, new in _REUSE_OUTPUTS:
+            if text.count(old) != 1:
+                raise WorkspaceError("pilot infra/main.bicep changed shape; cannot apply the reuse inputs")
+            text = text.replace(old, new)
+    text += _REUSE_COMMON.replace("__MARKER__", MARKER)
+    if "search" in reuse:
+        text += _REUSE_SEARCH
+    return text
+
+
+def reuse_parameters(params: dict[str, Any], reuse: dict[str, dict[str, str]]) -> None:
+    p = params["parameters"]
+    p["reuseDeployerRoles"] = {"value": "${THREADLIGHT_REUSE_DEPLOYER_ROLES=true}"}
+    if "project" in reuse:
+        deployment = reuse["model_deployment"]["value"]
+        wire = "completions" if "router" in deployment.lower() else "responses"
+        p["existingProjectId"] = {"value": f"${{THREADLIGHT_EXISTING_PROJECT_ID={reuse['project']['value']}}}"}
+        p["existingModelDeployment"] = {"value": f"${{THREADLIGHT_EXISTING_MODEL_DEPLOYMENT={deployment}}}"}
+        p["existingModelWireApi"] = {"value": f"${{THREADLIGHT_EXISTING_MODEL_WIRE_API={wire}}}"}
+    if "search" in reuse:
+        p["existingSearchId"] = {"value": f"${{THREADLIGHT_EXISTING_SEARCH_ID={reuse['search']['value']}}}"}
+
+
+_REUSE_HOOKS = ("\nhooks:\n", "\nhooks:\n"
+                "  # Reuse: azd never owns the resource group of a reused project or search service\n"
+                "  # (`azd down` deletes the whole AZURE_RESOURCE_GROUP).\n"
+                "  preprovision:\n    posix:\n      shell: sh\n      run: sh hooks/reuse-guard.sh\n"
+                "      continueOnError: false\n"
+                "  predown:\n    posix:\n      shell: sh\n      run: sh hooks/reuse-guard.sh\n"
+                "      continueOnError: false\n")
+
+
+def reuse_outputs(reuse: dict[str, dict[str, str]]) -> dict[str, str]:
+    guard = (REUSE_INFRA / "reuse-guard.sh").read_text(encoding="utf-8")
+    guard = guard.replace("__EXISTING_PROJECT_ID__", reuse.get("project", {}).get("value", ""))
+    guard = guard.replace("__EXISTING_SEARCH_ID__", reuse.get("search", {}).get("value", ""))
+    out = {"hooks/reuse-guard.sh": guard}
+    if "project" in reuse:
+        out["infra/modules/existing-foundry-access.bicep"] = (REUSE_INFRA / "existing-foundry-access.bicep").read_text(
+            encoding="utf-8")
+    if "search" in reuse:
+        out["infra/modules/existing-search-access.bicep"] = (REUSE_INFRA / "existing-search-access.bicep").read_text(
+            encoding="utf-8")
+    return out
+
+
+def _reuse_rows(reuse: dict[str, dict[str, str]]) -> str:
+    rows = ""
+    roles_off = ("`azd env set THREADLIGHT_REUSE_DEPLOYER_ROLES false` when you already hold them (a second "
+                 "assignment of the same role under another name fails with RoleAssignmentExists)")
+    if "project" in reuse:
+        rg, account, proj = _resource_parts(reuse["project"]["value"])
+        deployment = reuse["model_deployment"]["value"]
+        rows += (f"| Reused Foundry project `{proj}` (account `{account}`, resource group `{rg}`; from "
+                 f"{reuse['project']['source']}) and model deployment `{deployment}` | referenced, not created | "
+                 "`infra/main.bicep` references them (`existing`) and never creates or changes the account, project "
+                 "or deployment: the deployment keeps its own capacity, model version and guardrail (the document "
+                 "attack detection of this template is not applied; check the guardrail in the Foundry portal for a "
+                 "grounded pilot). Role assignments added there: Foundry User for you on the project and the "
+                 f"account ({roles_off}), Foundry User for the chat workspace identity, and `hooks/postdeploy.sh` "
+                 "grants the agent identity. `hooks/postprovision.sh` adds this pilot's App Insights connection to "
+                 "the project. The new ACR, MCP server, App Insights and workspace go in the azd resource group. "
+                 "`azd down` deletes only that resource group: the hosted agent, the App Insights connection and the "
+                 "role assignments stay on the reused project; remove them there. `hooks/reuse-guard.sh` stops "
+                 f"`azd provision` and `azd down` when `AZURE_RESOURCE_GROUP` is `{rg}`. Provision a new project "
+                 "instead: re-run with `--existing-project none`. |\n")
+    if "search" in reuse:
+        rg, service, _ = _resource_parts(reuse["search"]["value"])
+        rows += (f"| Reused AI Search `{service}` (resource group `{rg}`; from {reuse['search']['source']}) | "
+                 "referenced, not created | Role assignments added there: Search Index Data Reader for the Foundry "
+                 "project identity; Search Service Contributor and Search Index Data Contributor for you, to build the "
+                 f"Foundry IQ knowledge base ({roles_off}). The endpoint is the azd output `AZURE_AI_SEARCH_ENDPOINT` "
+                 "(read by `scripts/foundry_iq_setup.py` when it is generated). `azd down` leaves the service, its "
+                 "indexes and these role assignments in place. |\n")
+    return rows
+
+
 def _is_type_checking(test: ast.expr) -> bool:
     return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
         isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
@@ -1010,7 +1269,7 @@ _WORKSPACE_SERVICE = (
 
 def render_azure_yaml(project: str, agent: str, description: str, voice: dict[str, str] | None = None,
                       builtin_tools: str | None = None, profile: str = "fast-poc",
-                      governed_tools: str | None = None, workspace: bool = False) -> str:
+                      governed_tools: str | None = None, workspace: bool = False, reuse: bool = False) -> str:
     text = (PILOT / "azure.yaml").read_text(encoding="utf-8")
     body = text[text.index("name: __PROJECT_NAME__"):]
     header = (
@@ -1054,6 +1313,10 @@ def render_azure_yaml(project: str, agent: str, description: str, voice: dict[st
         if body.count(anchor) != 1:
             raise WorkspaceError("pilot azure.yaml changed shape; cannot add the chat workspace")
         body = body.replace(anchor, "\n" + _WORKSPACE_SERVICE + anchor[1:])
+    if reuse:
+        if body.count(_REUSE_HOOKS[0]) != 1:
+            raise WorkspaceError("pilot azure.yaml changed shape; cannot add the reuse guard")
+        body = body.replace(*_REUSE_HOOKS)
     desc = json.dumps(description or f"{agent} Foundry hosted agent")
     return header + (
         body.replace("__PROJECT_NAME__", project)
@@ -1131,7 +1394,7 @@ def _unprovisioned_rows(unprovisioned: list[str], standins: list[str]) -> str:
     )
 
 
-def _workspace_bicep(agent: str, private: bool) -> str:
+def _workspace_bicep(agent: str, private: bool, reused_project: bool = False) -> str:
     """Module call appended to the generated infra/main.bicep (the pilot template stays unchanged)."""
     allowed = "''" if private else "workspaceAllowedCidrs"
     cidrs = ("" if private else
@@ -1145,10 +1408,28 @@ def _workspace_bicep(agent: str, private: bool) -> str:
             f"    internalEnvironment: {'true' if private else 'false'}\n"
             f"    allowedCidrs: {allowed}\n"
             "    acrName: acr.name\n    accountName: account.name\n    projectName: project.name\n"
-            f"    projectEndpoint: projectEndpoint\n    agentName: '{agent}'\n  }}\n"
+            f"    projectEndpoint: projectEndpoint\n    agentName: '{agent}'\n"
+            + ("    assignProjectRole: false\n" if reused_project else "") + "  }\n"
             + ("  dependsOn: [ acrPe ]\n" if private else "")
             + "}\n\noutput WORKSPACE_FQDN string = workspace.outputs.fqdn\n"
-            "output WORKSPACE_CONTAINER_APP_NAME string = workspace.outputs.name\n")
+            "output WORKSPACE_CONTAINER_APP_NAME string = workspace.outputs.name\n"
+            + (_REUSE_WORKSPACE if reused_project else ""))
+
+
+# The reused project is in another resource group: its role assignment for the
+# workspace identity is deployed there (workspace.bicep cannot scope one there).
+_REUSE_WORKSPACE = """
+module workspaceFoundryAccess 'modules/existing-foundry-access.bicep' = {
+  name: 'reuse-workspace-${token}'
+  scope: resourceGroup(existingSubscriptionId, existingResourceGroup)
+  params: {
+    accountName: account.name
+    projectName: project.name
+    principalId: workspace.outputs.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+"""
 
 
 def _channel_reason(channel: str) -> str:
@@ -1514,9 +1795,18 @@ def render_deploy_md(project: str, agent: str, plan: list[dict[str, Any]], unpro
                      adopted: bool = False, governance: dict[str, Any] | None = None,
                      recommend_only: bool = False, voice: dict[str, str] | None = None,
                      gateway_write: str | None = None, private_gateway: str | None = None,
-                     workspace_channel: str | None = None, demo_question: str | None = None) -> str:
+                     workspace_channel: str | None = None, demo_question: str | None = None,
+                     reuse: dict[str, dict[str, str]] | None = None) -> str:
     tool_list = ", ".join(f"`{t['name']}`" for t in plan)
     notes = ""
+    if reuse:
+        reused = [f"Foundry project `{_resource_parts(reuse['project']['value'])[2]}` with model deployment "
+                  f"`{reuse['model_deployment']['value']}`" if "project" in reuse else "",
+                  f"AI Search `{_resource_parts(reuse['search']['value'])[1]}`" if "search" in reuse else ""]
+        notes += ("\n**Reuses what exists.** " + " and ".join(r for r in reused if r) + " are referenced, not "
+                  "created: `azd up` adds only role assignments on them, and `azd down` never deletes them (the "
+                  "azd resource group must be a new one; `hooks/reuse-guard.sh` checks it). See "
+                  "`specs/deferred-steps.md` for what stays on them after `azd down`.\n")
     if gateway_write:
         notes += (f"\n**Governed-write pilot** (action mode `governed-write`). `{gateway_write}` is the one "
                   "write, bound to the governed tool gateway; the mock MCP server does not serve it. It is not "
@@ -1943,7 +2233,7 @@ def build_foundry_manifest(agent: str, cfg: dict[str, Any]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- main
 
 def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway: str = "none",
-             sdk_line: str = "v2") -> list[str]:
+             sdk_line: str = "v2", reuse_inputs: dict[str, str | None] | None = None) -> list[str]:
     if sdk_line not in SDK_LINES:
         raise WorkspaceError(f"--sdk-line must be one of {', '.join(SDK_LINES)}, got {sdk_line!r}")
     sdk_pin, sdk_packaging = SDK_LINES[sdk_line]
@@ -1960,6 +2250,15 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         raise WorkspaceError("workspace needs specs/SPEC.md and specs/manifest.json")
     spec = spec_path.read_text(encoding="utf-8")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    reuse = resolve_reuse(spec, reuse_inputs)
+    if reuse and private:
+        raise WorkspaceError(
+            "reuse (--existing-project, --existing-model-deployment, --existing-search or SPEC § 11f existing_*) is "
+            "not available with --profile private: hosted-agent network injection must be set when a Foundry "
+            "account is first created and can't be added to an existing account (" + VNET_LEARN + ", "
+            "Limitations), and the private profile creates its data services with private endpoints in its own "
+            "VNet. Reuse with --profile fast-poc, or pass --existing-project none / --existing-search none for a "
+            "private pilot")
     kind = agent_type(spec)
     harness: dict[str, Any] | None = None
     if kind == "harness":
@@ -1969,6 +2268,10 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
                   "item 2d): " + "; ".join(resolved["reasons"]), file=sys.stderr)
             kind = resolved["agent_type"]
         else:
+            if reuse:
+                raise WorkspaceError("reuse (--existing-project, --existing-search or SPEC § 11f existing_*) is not "
+                                     "available for agent_type: harness; pass --existing-project none / "
+                                     "--existing-search none, or use agent_type: hosted")
             if profile != "fast-poc":
                 raise WorkspaceError("--profile private is not available for agent_type: harness (no BYOM through "
                                      "the model gateway, no private networking validated for the harness)")
@@ -2081,9 +2384,10 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
     model = design_model(project_dir, spec)
     model_config = design_model_config(project_dir)
     capacity, capacity_row = model_capacity(design_capacity_tpm(project_dir))
-    deferred_extra = (_unprovisioned_rows(unprovisioned, [t["name"] for t in standins]) + _model_row(model)
-                      + _model_strategy_row(model_config)
-                      + capacity_row + _governance_rows(governance)
+    model_rows = (_reuse_rows(reuse) if "project" in reuse else
+                  _model_row(model) + _model_strategy_row(model_config) + capacity_row + _reuse_rows(reuse))
+    deferred_extra = (_unprovisioned_rows(unprovisioned, [t["name"] for t in standins]) + model_rows
+                      + _governance_rows(governance)
                       + (_RECOMMEND_ONLY_ROW if recommends_only else "")
                       + (_AUTOPILOT_ROW if autopilot_on else "")
                       + (_governed_write_row(gateway_write) if gateway_write else ""))
@@ -2121,6 +2425,8 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
             params["parameters"][PRIVATE_DATA_MODULES[module]] = {"value": True}
         deferred_extra += _PRIVATE_ROW + _private_data_row(private_data)
     params["parameters"]["modelCapacity"] = {"value": f"${{AZURE_AI_MODEL_CAPACITY={capacity}}}"}
+    if reuse:
+        reuse_parameters(params, reuse)
     # Parameters of the pilot templates (lot L4): Full-mode ops alerts to the SPEC § 12 incident
     # owner, and document attack detection on the model guardrail for grounded pilots.
     if full_mode(spec):
@@ -2189,12 +2495,15 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
             *([f"governed-write: {gateway_write} is routed to the governed tool gateway and not served by the "
                "mock MCP server; not live until the governance foundation, signed policy and binding exist"]
               if gateway_write else []),
+            *(["reused resources (" + ", ".join(sorted(reuse)) + ") are referenced, not created: azd down leaves "
+               "them, and the hosted agent, App Insights connection and role assignments added on them, in place"]
+              if reuse else []),
         ],
     }
 
     text_outputs: dict[str, str] = {
         "azure.yaml": render_azure_yaml(project, agent, description, voice, builtin_tools, profile,
-                                        governed_tools=gateway_write, workspace=workspace),
+                                        governed_tools=gateway_write, workspace=workspace, reuse=bool(reuse)),
         ".dockerignore": render_dockerignore(bool(standins) and has_corpus),
         "hooks/postdeploy.sh": (PILOT / "hooks" / "postdeploy.sh").read_text(encoding="utf-8"),
         "hooks/postprovision.sh": (PILOT / "hooks" / "postprovision.sh").read_text(encoding="utf-8"),
@@ -2227,12 +2536,15 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
                                       governance=governance, voice=voice, gateway_write=gateway_write,
                                       private_gateway=gateway if private else None,
                                       workspace_channel=channel if workspace else None,
-                                      demo_question=next((str(s["query"]) for s in scen if s.get("query")), None)),
+                                      demo_question=next((str(s["query"]) for s in scen if s.get("query")), None),
+                                      reuse=reuse),
     }
     if private:
         text_outputs.update(_private_outputs())
     if workspace:
         text_outputs.update(_workspace_outputs(agent, description, scen, private, channel))
+    if reuse:
+        text_outputs.update(reuse_outputs(reuse))
     if foundry_iq:
         text_outputs["scripts/foundry_iq_setup.py"] = (GEN / "templates" / "foundry_iq_setup.py.tmpl").read_text(
             encoding="utf-8").replace("__PROJECT_NAME__", project)
@@ -2256,12 +2568,16 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
     hooks_text = text_outputs["hooks/postdeploy.sh"]
     text_outputs["hooks/postdeploy.sh"] = hooks_text.replace("__AGENT_NAME__", agent)
     binary_outputs = {"infra/main.bicep": (infra_src / "main.bicep").read_bytes()}
+    if reuse:
+        binary_outputs["infra/main.bicep"] = render_reuse_bicep(
+            binary_outputs["infra/main.bicep"].decode("utf-8"), reuse).encode("utf-8")
     if workspace:
-        binary_outputs["infra/main.bicep"] += _workspace_bicep(agent, private).encode("utf-8")
+        binary_outputs["infra/main.bicep"] += _workspace_bicep(agent, private, "project" in reuse).encode("utf-8")
     if harness:
         binary_outputs = {}
     stale_private = [] if private else [rel for rel in _private_outputs()
                                         if _is_stale_private(project_dir / rel, rel)]
+    stale_private += [rel for rel in _REUSE_FILES if rel not in text_outputs and _is_stale_reuse(project_dir / rel, rel)]
     # Generator-owned autopilot files (README carries the marker) go when the opt-in no longer resolves.
     runbook = project_dir / "autopilot" / "README.md"
     if not autopilot_on and runbook.is_file() and \
@@ -2336,6 +2652,8 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         dest.write_bytes(content)
     (project_dir / "hooks" / "postdeploy.sh").chmod(0o755)
     (project_dir / "hooks" / "postprovision.sh").chmod(0o755)
+    if reuse:
+        (project_dir / "hooks" / "reuse-guard.sh").chmod(0o755)
     if harness:
         (project_dir / "hooks" / "preflight.sh").chmod(0o755)
     (project_dir / "evals" / "run_evals.py").chmod(0o755)
@@ -2400,6 +2718,20 @@ def _private_outputs() -> dict[str, str]:
     return out
 
 
+_REUSE_FILES = {"hooks/reuse-guard.sh": "reuse-guard.sh",
+                "infra/modules/existing-foundry-access.bicep": "existing-foundry-access.bicep",
+                "infra/modules/existing-search-access.bicep": "existing-search-access.bicep"}
+
+
+def _is_stale_reuse(path: Path, rel: str) -> bool:
+    """A reuse file left by an earlier run, unchanged since: removed when reuse is turned off."""
+    if not path.is_file():
+        return False
+    template = (REUSE_INFRA / _REUSE_FILES[rel]).read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return text.startswith(template.split("set -eu")[0]) if rel.endswith(".sh") else text == template
+
+
 def _is_stale_private(path: Path, rel: str) -> bool:
     """A private-profile file left by an earlier run, unchanged since: safe to remove for fast-poc."""
     return path.is_file() and path.read_text(encoding="utf-8", errors="replace") == _private_outputs()[rel]
@@ -2438,9 +2770,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sdk-line", default="v2",
                         help="GHCP agent Copilot SDK line: v2 (default, microsoft-copilot-sdk 2.x) or v1 "
                              "(github-copilot-sdk 1.0.x escape hatch)")
+    parser.add_argument("--existing-project", metavar="RESOURCE_ID",
+                        help="reuse this Foundry project (needs --existing-model-deployment); default: SPEC § 11f "
+                             "existing_foundry_project; 'none' provisions a new project")
+    parser.add_argument("--existing-model-deployment", metavar="NAME",
+                        help="reuse this model deployment of the --existing-project account; default: SPEC § 11f "
+                             "existing_model_deployment")
+    parser.add_argument("--existing-search", metavar="RESOURCE_ID",
+                        help="reuse this Azure AI Search service; default: SPEC § 11f existing_search_service; "
+                             "'none' turns it off")
     args = parser.parse_args(argv)
+    reuse_inputs = {"project": args.existing_project, "model_deployment": args.existing_model_deployment,
+                    "search": args.existing_search}
     try:
-        written = generate(args.project.resolve(), args.force, args.profile, args.model_gateway, args.sdk_line)
+        written = generate(args.project.resolve(), args.force, args.profile, args.model_gateway, args.sdk_line,
+                           reuse_inputs)
     except PromptAgentRefused as exc:
         print(f"generate_only: refused: {exc}", file=sys.stderr)
         return 4

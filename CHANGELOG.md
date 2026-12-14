@@ -7,6 +7,53 @@ field.
 
 ## [Unreleased]
 
+### 2.88.0: fast first answer: reuse what exists, measure the path to the first answer
+
+- **Why.** In the December field test Agentic Loop Rapid reached a first answer
+  in the browser in about 1h40 by reusing an existing Foundry project;
+  Threadlight Fast-PoC took about 3h and always provisioned a new account,
+  project and model. generate-only had no way to reuse one, and no run recorded
+  how long the path to the first answer took.
+- **Reuse** (`threadlight-deploy` 1.13.0, Fast-PoC profile).
+  `generate_only.py --existing-project <resource id> --existing-model-deployment
+  <name>` and `--existing-search <resource id>`, defaulting to SPEC § 11f
+  `existing_foundry_project` / `existing_model_deployment` /
+  `existing_search_service` (a flag wins, `none` turns one off). The generated
+  `infra/main.bicep` references them with `existing` and adds only role
+  assignments on them through `pilot/infra-reuse/` modules deployed in their
+  resource group (Foundry User for the deployer and the chat workspace identity,
+  Search Index Data Reader for the project identity, the two Search roles for
+  `scripts/foundry_iq_setup.py`; `THREADLIGHT_REUSE_DEPLOYER_ROLES=false` when
+  the deployer already holds them). No account, project, model deployment,
+  guardrail policy or search service is created or changed. `hooks/reuse-guard.sh`
+  stops `azd provision` and `azd down` when `AZURE_RESOURCE_GROUP` holds a
+  reused resource, because `azd down` deletes that whole resource group. A
+  project needs its deployment. Refused with `--profile private` (hosted-agent
+  network injection is set only when an account is first created, Learn
+  agents/how-to/virtual-networks) and for `agent_type: harness`. The
+  `threadlight-workspace-ui` 1.4.0 `chat` module gains `assignProjectRole`
+  (default true) so the caller can grant the role on a project in another
+  resource group.
+- **Reused by default** (`threadlight-design` 1.18.0, `threadlight-auto` 1.8.0).
+  A Foundry project named in the brief or given by the SE goes to SPEC § 11f
+  (Demo brief defaults); the structured override gains `foundry_project`,
+  `model_deployment` and `search_service`. The preflight does not ask for model
+  quota when an existing deployment is reused.
+- **Demo link first.** The stage order is unchanged: the demo link exists after
+  `deploy` and is reported on every status line before the advisory stages
+  (`cost_projection`, `agentops`, `evals`, `redteam`); a test pins it. The pilot
+  infra's explicit `dependsOn` serialise only writes that conflict on one
+  account (pinned by a test); reuse removes that chain.
+- **Timing.** `orchestrator.py --run` writes `.threadlight/auto-timing.json`
+  (per-stage handoff start and end, preflight probes, `demo_link_at`,
+  `first_answer`, `time_to_first_answer_seconds`); `--run --first-answer
+  invoke|demo-check` records the first answer, otherwise the invoke evidence
+  does. The done status prints `first answer after …`. Any speed-up is measured
+  in the live before/after run, not claimed here.
+- **Expert path kept.** Without reuse inputs the generated infra is
+  byte-identical to the pilot; the private profile is unchanged; `--dry-run`,
+  `--commit` and single-skill calls are unchanged.
+
 ### 2.87.0: one command that runs to the end, and a preflight that fails in minute one
 
 - **Why.** In the December field test both Threadlight runs used the planner

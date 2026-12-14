@@ -1104,6 +1104,9 @@ deployment_posture:
     model_pinning: preview-ok | ga-pinned
     mcp_auth: entra | network-only
   demo_access_path: null   # with networking: private-required and a demo: bastion | jumpbox-browser | public-frontend-entra (Step 1.5)
+  existing_foundry_project: null    # reuse: /subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.CognitiveServices/accounts/<account>/projects/<project>
+  existing_model_deployment: null   # reuse: a deployment in that project's account (needed with existing_foundry_project)
+  existing_search_service: null     # reuse: /subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.Search/searchServices/<name>
   deferred_decisions:
     - waf-front-door
     - dr-runbook
@@ -1117,6 +1120,14 @@ deployment_posture:
   isolates it). `network-only` is acceptable for a pilot but must be resolved
   before production (switch to `entra`, or record a waiver); list it in
   `deferred_decisions` while it stays open.
+- `existing_foundry_project`, `existing_model_deployment`,
+  `existing_search_service`: resources the brief names or the SE gives, reused
+  by default. `threadlight-deploy` generate-only references them (Bicep
+  `existing`) and adds only role assignments, instead of creating a new
+  project, model deployment or search service; a project needs its deployment.
+  `null` (or the deploy flag `--existing-project none`) provisions new ones.
+  Fast-PoC profile only: the private profile refuses them, because hosted-agent
+  network injection is set only when a Foundry account is first created.
 - `source` documents how the value was reached — same taxonomy as § 13.
 - `deferred_decisions` lists rows the operator acknowledged but cannot
   implement in this pilot's scope (e.g. WAF / Front Door, paired-region

@@ -48,7 +48,14 @@ ALLOWED_GUIDS = {
     "5e0bd9bd-7b93-4f28-af87-19fc36ad61bd",  # Cognitive Services OpenAI User (agent identity)
     "b24988ac-6180-42a0-ab88-20f7382dd24c",  # Contributor (private profile operator host, own resource group)
     "f58310d9-a9f6-439a-9e8d-f62e7b41a168",  # Role Based Access Control Administrator (conditioned)
+    "1407120a-92aa-4202-b7e9-c0e197c71c8f",  # Search Index Data Reader (reused AI Search)
+    "7ca78c08-252a-4471-8644-bb5ff32d4ba0",  # Search Service Contributor (reused AI Search)
+    "8ebe5a00-799e-43f5-93ac-243d3dce84a7",  # Search Index Data Contributor (reused AI Search)
 }
+# Reuse (generate_only --existing-*): the subscription of a DECLARED reused resource
+# is the user's own deployment target, not a leaked id. Only those are allowed.
+REUSE_PARAMETERS = ("existingProjectId", "existingSearchId")
+REUSE_SUBSCRIPTION = re.compile(r"/subscriptions/([0-9a-fA-F-]{36})/", re.I)
 SECRET_PATTERNS = {
     "guid": re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"),
     "storage-key": re.compile(r"AccountKey=[A-Za-z0-9+/=]{8,}"),
@@ -240,7 +247,21 @@ def check_foundry_package(project: Path) -> dict[str, str]:
                  f"expected exit 3, got {result.returncode}: {(result.stdout + result.stderr)[-400:]}")
 
 
-def _scan_lines(path: Path) -> list[str]:
+def _declared_reuse_subscriptions(project: Path) -> set[str]:
+    try:
+        params = json.loads((project / "infra" / "main.parameters.json").read_text(encoding="utf-8"))["parameters"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+    found = set()
+    for name in REUSE_PARAMETERS:
+        value = (params.get(name) or {}).get("value") if isinstance(params.get(name), dict) else None
+        match = REUSE_SUBSCRIPTION.search(value) if isinstance(value, str) else None
+        if match:
+            found.add(match.group(1).lower())
+    return found
+
+
+def _scan_lines(path: Path, allowed: frozenset[str] = frozenset()) -> list[str]:
     hits = []
     try:
         text = path.read_text(encoding="utf-8")
@@ -253,7 +274,7 @@ def _scan_lines(path: Path) -> list[str]:
             continue
         for name, pattern in SECRET_PATTERNS.items():
             for m in pattern.finditer(line):
-                if name == "guid" and m.group(0).lower() in ALLOWED_GUIDS:
+                if name == "guid" and (m.group(0).lower() in ALLOWED_GUIDS or m.group(0).lower() in allowed):
                     continue
                 # Built-in Azure role definition IDs are public constants.
                 if name == "guid" and "roleDefinitions" in line:
@@ -266,6 +287,7 @@ def _scan_lines(path: Path) -> list[str]:
 
 def check_secrets(project: Path) -> dict[str, str]:
     hits: list[str] = []
+    allowed = frozenset(_declared_reuse_subscriptions(project))
     for root, dirs, files in os.walk(project):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for d in list(dirs):
@@ -278,10 +300,11 @@ def check_secrets(project: Path) -> dict[str, str]:
                 hits.append(f"{path.relative_to(project)}: credential file must not ship")
                 continue
             if path.suffix.lower() in TEXT_SUFFIXES or name in {"Dockerfile", ".dockerignore"}:
-                hits.extend(h.replace(str(project) + os.sep, "") for h in _scan_lines(path))
+                hits.extend(h.replace(str(project) + os.sep, "") for h in _scan_lines(path, allowed))
     if hits:
         return check("secret-scan", "fail", "; ".join(hits[:20]))
-    return check("secret-scan", "pass", "no secrets, subscription/tenant ids, emails or personal paths")
+    return check("secret-scan", "pass", "no secrets, subscription/tenant ids, emails or personal paths"
+                 + (" (allowed: the subscription of the declared reused resources)" if allowed else ""))
 
 
 def check_agent_tests(project: Path) -> dict[str, str]:
