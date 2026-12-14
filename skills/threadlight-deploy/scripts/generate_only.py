@@ -67,6 +67,10 @@ REUSE_INFRA = PILOT / "infra-reuse"
 GEN = DEPLOY / "references" / "generate-only"
 PROFILES = ("fast-poc", "private")
 MODEL_GATEWAYS = ("none", "apim", "external")
+PROTOCOLS = ("invocations", "responses")
+CITATION_CHECKS = ("auto", "drop", "mark", "off")
+RESPONSES_PIN = "azure-ai-agentserver-responses==2.4.0"
+EVALS_SCRIPTS = DEPLOY.parent / "threadlight-evals" / "scripts"
 # Copilot SDK line of the GHCP agent: v2 = microsoft-copilot-sdk 2.x (default);
 # v1 = github-copilot-sdk 1.0.x escape hatch for pilots that still need it
 # (e.g. Microsoft Agent Framework Copilot adapters require github-copilot-sdk<2.0).
@@ -1269,7 +1273,8 @@ _WORKSPACE_SERVICE = (
 
 def render_azure_yaml(project: str, agent: str, description: str, voice: dict[str, str] | None = None,
                       builtin_tools: str | None = None, profile: str = "fast-poc",
-                      governed_tools: str | None = None, workspace: bool = False, reuse: bool = False) -> str:
+                      governed_tools: str | None = None, workspace: bool = False, reuse: bool = False,
+                      protocol: str = "invocations", citation_check: str | None = None) -> str:
     text = (PILOT / "azure.yaml").read_text(encoding="utf-8")
     body = text[text.index("name: __PROJECT_NAME__"):]
     header = (
@@ -1295,6 +1300,21 @@ def render_azure_yaml(project: str, agent: str, description: str, voice: dict[st
             raise WorkspaceError("pilot azure.yaml changed shape; cannot add copilot_builtin_tools")
         body = body.replace(anchor, anchor + "      # SPEC 11e copilot_builtin_tools (user opt-in)\n"
                             f"      - name: THREADLIGHT_BUILTIN_TOOLS\n        value: \"{builtin_tools}\"\n")
+    if protocol == "responses":
+        old, anchor = _VOICE_TARGET_PROTOCOLS[0], _VOICE_TARGET_ENV[0]
+        if body.count(old) != 1 or body.count(anchor) != 1:
+            raise WorkspaceError("pilot azure.yaml changed shape; cannot add the Responses protocol")
+        body = body.replace(old, old + "      # Opt-in Responses protocol (generate_only --protocol responses); "
+                            "/invocations stays for the chat, demo check and evals.\n"
+                            "      - protocol: responses\n        version: 2.0.0\n")
+        body = body.replace(anchor, anchor + "      - name: THREADLIGHT_AGENT_PROTOCOL\n        value: responses\n")
+    if citation_check:
+        anchor = _VOICE_TARGET_ENV[0]
+        if body.count(anchor) != 1:
+            raise WorkspaceError("pilot azure.yaml changed shape; cannot add the citation check")
+        body = body.replace(anchor, anchor + "      # Citations checked against the turn's tool results: drop | mark | off "
+                            "(generate_only --citation-check).\n"
+                            f"      - name: THREADLIGHT_CITATION_CHECK\n        value: \"{citation_check}\"\n")
     if governed_tools:
         anchor = _VOICE_TARGET_ENV[0]
         if body.count(anchor) != 1:
@@ -1500,6 +1520,150 @@ def _model_row(model: tuple[str, str] | None) -> str:
         return (f"| Model version | deferred | The design chose `{model[0]}` without a version: "
                 "`azd env set AZURE_AI_MODEL_VERSION <version>` before `azd up`. |\n")
     return ""
+
+
+def resolve_protocol(project_dir: Path, protocol: str | None) -> str:
+    """CLI ``--protocol``, else the protocol threadlight-design locked in specs/foundation.md, else invocations."""
+    if protocol is None:
+        foundation = project_dir / "specs" / "foundation.md"
+        text = foundation.read_text(encoding="utf-8") if foundation.is_file() else ""
+        framework = _spec_scalar(text, "framework")
+        declared = (_spec_scalar(text, "protocol") or "").lower()
+        protocol = declared if declared in PROTOCOLS and framework in (None, "microsoft-copilot-sdk") else "invocations"
+    if protocol not in PROTOCOLS:
+        raise WorkspaceError(f"--protocol must be one of {', '.join(PROTOCOLS)}, got {protocol!r}")
+    return protocol
+
+
+def responses_packaging(pyproject: str, lock: str) -> tuple[str, str]:
+    """Add the exact, hashed azure-ai-agentserver-responses pin next to -invocations."""
+    anchor = '    "azure-ai-agentserver-invocations==1.3.0",\n'
+    lock_anchor = "azure-ai-agentserver-invocations==1.3.0 \\\n"
+    if pyproject.count(anchor) != 1 or lock.count(lock_anchor) != 1:
+        raise WorkspaceError("GHCP pyproject/lock changed shape; cannot add the Responses protocol package")
+    pyproject = pyproject.replace(anchor, anchor + "    # Opt-in Responses protocol (THREADLIGHT_AGENT_PROTOCOL=responses).\n"
+                                  f'    "{RESPONSES_PIN}",\n')
+    start = lock.index(lock_anchor)
+    end = lock.index("\n", lock.index("    # via", start)) + 1
+    fragment = (GHCP / "responses.lock").read_text(encoding="utf-8")
+    return pyproject, lock[:end] + fragment + lock[end:]
+
+
+def _load_eval_yaml():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_threadlight_eval_yaml", EVALS_SCRIPTS / "eval_yaml.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_JSON_TYPES = {"str": "string", "int": "integer", "float": "number", "bool": "boolean", "list": "array",
+               "dict": "object"}
+
+
+def tool_definitions(plan: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The agent's MCP tools as evaluator ``tool_definitions`` (name, description, JSON Schema parameters)."""
+    out = []
+    for t in plan:
+        props = {a["name"]: {"type": _JSON_TYPES.get(str(a.get("type", "str")).split("[")[0], "string")}
+                 for a in t.get("args") or []}
+        out.append({"name": t["name"], "description": str(t.get("description") or t["name"]),
+                    "parameters": {"type": "object", "properties": props,
+                                   "required": [a["name"] for a in t.get("args") or [] if not a.get("optional")]}})
+    return out
+
+
+def heldout_gate(agent: str, scen: list[dict[str, Any]], plan: list[dict[str, Any]],
+                 judge: str) -> tuple[dict[str, str], str]:
+    """evals/azure.eval.yaml with the held-out split when the golden set is large enough (v6 item 13)."""
+    eval_yaml = _load_eval_yaml()
+    count = len(scen)
+    if count < eval_yaml.MIN_ROWS:
+        return {}, (f"| Held-out eval gate (EVAL-107) | not generated | {count} golden rows, below the "
+                    f"{eval_yaml.MIN_ROWS} the held-out gate needs: no `evals/azure.eval.yaml` is written and "
+                    "EVAL-107 stays must-fix. Add rows to `tests/eval_dataset.jsonl` (every decision branch and "
+                    "adversarial class) and re-run generate-only, or run threadlight-evals `scripts/eval_yaml.py "
+                    "split` + `scaffold` yourself. |\n")
+    tools = tool_definitions(plan)
+    rows = [{"name": s["id"], "query": s["query"],
+             "ground_truth": s.get("expected") or ("Applies " + ", ".join(s.get("business_rules") or [])
+                                                    if s.get("business_rules") else "(see SPEC section 9)"),
+             "category": s.get("category") or "functional", "business_rules": s.get("business_rules") or [],
+             **({"tool_definitions": tools} if tools else {})} for s in scen]
+    optimize, heldout = eval_yaml.split(rows)
+    rubric = f"{agent}-rubric"
+    text = eval_yaml.render(agent, rubric, f"./evaluators/{rubric}.json", judge,
+                            f"./datasets/{agent}-optimize.jsonl", f"./datasets/{agent}-heldout.jsonl",
+                            tool_definitions=bool(tools))
+    outputs = {"evals/azure.eval.yaml": text}
+    for name, part in (("optimize", optimize), ("heldout", heldout)):
+        outputs[f"evals/datasets/{agent}-{name}.jsonl"] = "".join(json.dumps(r) + "\n" for r in part)
+    row = (f"| Held-out eval gate (EVAL-107) | generated | {count} golden rows split {len(optimize)} optimize / "
+           f"{len(heldout)} held-out (~{round(eval_yaml.HELDOUT_FRACTION * 100)} %, stratified by category) in "
+           f"`evals/azure.eval.yaml`; the `{agent}-gate` eval runs on the held-out rows only"
+           + (" with `builtin.tool_call_accuracy` (it receives the tool calls)" if tools else "")
+           + f". Before `azd ai eval create {agent}-gate`, create the rubric evaluator "
+           f"`evals/evaluators/{rubric}.json` (`azd ai eval generate`, threadlight-evals "
+           "references/gate-policy.md) and check each run with `eval_yaml.py validity`. |\n")
+    return outputs, row
+
+
+def render_teardown(agent: str, reuse: dict[str, dict[str, str]]) -> str:
+    config = {"agent": agent,
+              "existing_project_id": reuse.get("project", {}).get("value", ""),
+              "existing_search_id": reuse.get("search", {}).get("value", "")}
+    return (GEN / "templates" / "teardown.py.tmpl").read_text(encoding="utf-8").replace(
+        "__TEARDOWN_CONFIG__", repr(config))
+
+
+def _teardown_md(private: bool) -> str:
+    where = (" With `--profile private`, run it from the laptop: it uses management-plane calls only."
+             if private else "")
+    return f"""
+## Tear down (ordered and verified)
+
+```sh
+python scripts/teardown.py          # dry run: what it would delete and what it will not touch
+python scripts/teardown.py --yes    # delete, then verify
+```
+
+Order: hosted agent, container apps, private endpoints, Foundry accounts
+(delete, then purge the soft-deleted account), resource group; then it checks
+`az group exists` and `az cognitiveservices account list-deleted`. It deletes only
+resources tagged `azd-env-name=<this env>`, never a reused project or search
+service, and keeps the resource group when it holds anything else. `azd down
+--purge` stays available.{where}
+"""
+
+
+def _responses_md(agent: str) -> str:
+    return f"""
+## Responses protocol (opt-in)
+
+This agent serves `/responses` next to `/invocations`
+(`THREADLIGHT_AGENT_PROTOCOL=responses`). Endpoint:
+`{{project_endpoint}}/agents/{agent}/endpoint/protocols/openai/responses`
+([hosted agents](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents)).
+A chained request (`previous_response_id` or a conversation id) continues the same
+Copilot conversation. The chat workspace, `scripts/demo_check.py` and the evals keep
+using `/invocations`. Tested offline only; the live endpoint is not verified.
+"""
+
+
+def _citation_md(mode: str | None, grounded: bool) -> str:
+    if not mode:
+        return ""
+    why = "default for a grounded pilot" if grounded and mode == "drop" else "set with --citation-check"
+    return f"""
+## Citation check (`THREADLIGHT_CITATION_CHECK={mode}`, {why})
+
+Every bracketed document citation of an answer (`[POL-HR-005 v1.4 §2]`) is
+checked against the tool results of the same turn: `drop` removes the ones not
+retrieved and says how many, `mark` appends `(unverified)`, `off` disables it.
+Business rule ids (`BR-<n>`) are not checked. The turn span records the counts
+(`threadlight.citations.checked`, `.unverified`). Change it in `azure.yaml` or
+re-run generate-only with `--citation-check`.
+"""
 
 
 def render_deferred(project: str, extra: str = "") -> str:
@@ -2263,7 +2427,8 @@ def build_foundry_manifest(agent: str, cfg: dict[str, Any]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- main
 
 def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway: str = "none",
-             sdk_line: str = "v2", reuse_inputs: dict[str, str | None] | None = None) -> list[str]:
+             sdk_line: str = "v2", reuse_inputs: dict[str, str | None] | None = None,
+             protocol: str | None = None, citation_check: str = "auto") -> list[str]:
     if sdk_line not in SDK_LINES:
         raise WorkspaceError(f"--sdk-line must be one of {', '.join(SDK_LINES)}, got {sdk_line!r}")
     sdk_pin, sdk_packaging = SDK_LINES[sdk_line]
@@ -2273,6 +2438,12 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         raise WorkspaceError(f"--model-gateway must be one of {', '.join(MODEL_GATEWAYS)}, got {gateway!r}")
     if gateway != "none" and profile != "private":
         raise WorkspaceError(f"--model-gateway {gateway} needs --profile private (the gateway is private-network only)")
+    if citation_check not in CITATION_CHECKS:
+        raise WorkspaceError(f"--citation-check must be one of {', '.join(CITATION_CHECKS)}, got {citation_check!r}")
+    protocol = resolve_protocol(project_dir, protocol)
+    if protocol == "responses" and sdk_line != "v2":
+        raise WorkspaceError("--protocol responses needs --sdk-line v2: the github-copilot-sdk 1.0.x lock "
+                             "(sdk-v1/requirements.lock) carries no azure-ai-agentserver-responses")
     private = profile == "private"
     spec_path = project_dir / "specs" / "SPEC.md"
     manifest_path = project_dir / "specs" / "manifest.json"
@@ -2333,6 +2504,9 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
     voice, voice_ignored = voice_frontend(spec)
     if harness and voice:
         raise WorkspaceError("voice_frontend: hosted-voice needs the GHCP hosted agent; it cannot front a harness agent")
+    if protocol == "responses" and (harness or voice):
+        raise WorkspaceError("--protocol responses applies to the GHCP hosted container without the voice front-end "
+                             "(the voice bridge is served on the Invocations host)")
     if voice_ignored:
         print(f"generate_only: {voice_ignored}", file=sys.stderr)
     autopilot = _resolve_autopilot(spec)
@@ -2371,6 +2545,9 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
     pyproject = (GHCP / "pyproject.toml").read_text(encoding="utf-8").replace(
         'name = "my-agent"', f'name = "{agent}"'
     ).replace(f'"{SDK_LINES["v2"][0]}"', f'"{sdk_pin}"')
+    agent_lock = (sdk_packaging / "requirements.lock").read_text(encoding="utf-8")
+    if protocol == "responses":
+        pyproject, agent_lock = responses_packaging(pyproject, agent_lock)
     instructions_src = project_dir / "AGENTS.md"
     instructions = (
         instructions_src.read_text(encoding="utf-8")
@@ -2515,7 +2692,9 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
             *([voice_ignored] if voice_ignored else []),
             *(["autopilot blueprint (preview) not published: needs a Frontier tenant, Microsoft 365 admin "
                "approval and a native Activity or Responses channel path (the generated GHCP container serves "
-               "Invocations); see autopilot/README.md"] if autopilot_on else []),
+               + ("Invocations and the opt-in Responses protocol, not verified for autopilot"
+                  if protocol == "responses" else "Invocations") + "); see autopilot/README.md"]
+              if autopilot_on else []),
             *([autopilot_ignored] if autopilot_ignored else []),
             *([builtin_ignored] if builtin_ignored else []),
             *([f"Copilot CLI built-in tools enabled by SPEC 11e opt-in: {builtin_tools}"] if builtin_tools else []),
@@ -2531,9 +2710,20 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         ],
     }
 
+    grounded = bool(knowledge_tools) or foundry_iq
+    citation_env = (("drop" if grounded else None) if citation_check == "auto" else citation_check)
+    judge = (reuse["model_deployment"]["value"] if "model_deployment" in reuse
+             else model[0] if model else "gpt-6-luna")
+    eval_gate, eval_gate_row = heldout_gate(agent, scen, served, judge)
+    deferred_extra += eval_gate_row
+    if protocol == "responses":
+        postdeploy["gaps"].append("Responses protocol (opt-in) not verified live: /responses is tested offline "
+                                  "against the AgentServer host with a fake Copilot client only")
+
     text_outputs: dict[str, str] = {
         "azure.yaml": render_azure_yaml(project, agent, description, voice, builtin_tools, profile,
-                                        governed_tools=gateway_write, workspace=workspace, reuse=bool(reuse)),
+                                        governed_tools=gateway_write, workspace=workspace, reuse=bool(reuse),
+                                        protocol=protocol, citation_check=citation_env),
         ".dockerignore": render_dockerignore(bool(standins) and has_corpus),
         "hooks/postdeploy.sh": (PILOT / "hooks" / "postdeploy.sh").read_text(encoding="utf-8"),
         "hooks/postprovision.sh": (PILOT / "hooks" / "postprovision.sh").read_text(encoding="utf-8"),
@@ -2542,7 +2732,7 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         "src/agent/Dockerfile": (sdk_packaging / "Dockerfile").read_text(encoding="utf-8"),
         "src/agent/.dockerignore": (GHCP / "dockerignore").read_text(encoding="utf-8"),
         "src/agent/pyproject.toml": pyproject,
-        "src/agent/requirements.lock": (sdk_packaging / "requirements.lock").read_text(encoding="utf-8"),
+        "src/agent/requirements.lock": agent_lock,
         "src/agent/copilot-instructions.md": instructions,
         "src/agent/tests/test_agent_package.py": render_agent_tests(served, skills),
         "src/mcp/Dockerfile": render_mcp_dockerfile(
@@ -2570,6 +2760,10 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
                                       demo_question=next((str(s["query"]) for s in scen if s.get("query")), None),
                                       reuse=reuse),
     }
+    text_outputs["scripts/teardown.py"] = render_teardown(agent, reuse)
+    text_outputs["DEPLOY.md"] += _teardown_md(private) + (_responses_md(agent) if protocol == "responses" else "") \
+        + _citation_md(citation_env, grounded)
+    text_outputs.update(eval_gate)
     if private:
         text_outputs.update(_private_outputs())
     if workspace:
@@ -2808,6 +3002,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--existing-model-deployment", metavar="NAME",
                         help="reuse this model deployment of the --existing-project account; default: SPEC § 11f "
                              "existing_model_deployment")
+    parser.add_argument("--protocol", default=None,
+                        help="GHCP agent protocol: invocations (default; specs/foundation.md protocol when the design "
+                             "locked one) or responses (adds /responses next to /invocations)")
+    parser.add_argument("--citation-check", default="auto",
+                        help="auto (default: drop for grounded pilots, else off), drop, mark or off")
     parser.add_argument("--existing-search", metavar="RESOURCE_ID",
                         help="reuse this Azure AI Search service; default: SPEC § 11f existing_search_service; "
                              "'none' turns it off")
@@ -2816,7 +3015,7 @@ def main(argv: list[str] | None = None) -> int:
                     "search": args.existing_search}
     try:
         written = generate(args.project.resolve(), args.force, args.profile, args.model_gateway, args.sdk_line,
-                           reuse_inputs)
+                           reuse_inputs, protocol=args.protocol, citation_check=args.citation_check)
     except PromptAgentRefused as exc:
         print(f"generate_only: refused: {exc}", file=sys.stderr)
         return 4

@@ -25,11 +25,12 @@ published, approved or hired.
    ([SDK reference](https://learn.microsoft.com/javascript/api/@azure/ai-projects/agentscreateversionoptionalparams)).
    The official sample also declares `activity_protocol` 2.0.0 and an
    `agent_endpoint` with the `activity` protocol and `BotServiceRbac`.
-2. **Close the runtime gap.** The generated GHCP container serves Invocations,
-   which has no documented Teams or Microsoft 365 path. Add the native Activity
-   adapter (`azure-ai-agentserver-activity`), or verify the Responses channel
-   path in the tenant: autopilot publishing of a Responses hosted agent is not
-   documented.
+2. **Close the runtime gap.** The generated GHCP container serves Invocations
+   by default, which has no documented Teams or Microsoft 365 path. Add the
+   native Activity adapter (`azure-ai-agentserver-activity`), or generate with
+   `--protocol responses` (it adds `/responses`) and verify the Responses
+   channel path in the tenant: autopilot publishing of a Responses hosted agent
+   is not documented.
 3. **Publish.** `POST {project_endpoint}/agents/<agent>/microsoft365/publish?api-version=2025-11-15-preview`
    with a token for `https://ai.azure.com` (role: Foundry User at project scope)
    and `autopilot/publish-request.json`. `version already exists` means the

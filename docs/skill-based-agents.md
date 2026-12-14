@@ -79,6 +79,7 @@ Resolve the local contract in this order:
 | Framework | Runtime shape | External protocol | Selection |
 |---|---|---|---|
 | `microsoft-copilot-sdk` | `agent` | `invocations` | Canonical `default-agent` route |
+| `microsoft-copilot-sdk` | `agent` | `responses` | Operator-only explicit choice: the GHCP container adds `/responses` next to `/invocations` (tested offline, not verified live) |
 | `microsoft-agent-framework` | `agent` | `responses` | Capability route, or compatible explicit choice |
 | `microsoft-agent-framework` | `workflow` | `responses` | Deterministic workflow route, or compatible explicit choice |
 

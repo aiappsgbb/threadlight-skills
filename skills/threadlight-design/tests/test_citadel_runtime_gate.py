@@ -54,9 +54,10 @@ def test_design_flow_stops_on_citadel_model_path_with_copilot_sdk():
 
 def test_design_asks_the_copilot_sdk_responses_question():
     step0 = _section(SKILL, "### Step 0: Foundation", "### Step 1: Clarify Purpose")
-    assert "unsupported_combinations" in step0
     assert "Copilot SDK + Responses" in step0
-    assert "InvocationAgentServerHost" in step0 or "Invocations only" in step0
+    # Implemented as an opt-in (v6 item 8): a compatible tuple, still asked, never the default.
+    assert "compatible_combinations" in step0 and "--protocol responses" in step0
+    assert "never the default" in step0
 
 
 def test_spoke_does_not_impose_option_b_on_the_copilot_sdk():

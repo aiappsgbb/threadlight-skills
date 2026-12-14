@@ -1,0 +1,76 @@
+{
+  "_source": "Synthetic App Insights KQL rows (union requests, dependencies | where operation_Id == ...) for one agent turn that called the model endpoint directly (no gateway hop). Shape: az monitor app-insights query output. Not live evidence.",
+  "tables": [
+    {
+      "name": "PrimaryResult",
+      "columns": [
+        {
+          "name": "timestamp",
+          "type": "datetime"
+        },
+        {
+          "name": "itemType",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "cloud_RoleName",
+          "type": "string"
+        },
+        {
+          "name": "target",
+          "type": "string"
+        },
+        {
+          "name": "operation_Id",
+          "type": "string"
+        },
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "operation_ParentId",
+          "type": "string"
+        },
+        {
+          "name": "resultCode",
+          "type": "string"
+        },
+        {
+          "name": "success",
+          "type": "string"
+        }
+      ],
+      "rows": [
+        [
+          "2026-12-14T10:00:00.000Z",
+          "request",
+          "POST /invocations",
+          "returns-agent",
+          "",
+          "4bf92f3577b34da6a3ce929d0e0e4736",
+          "a1",
+          "",
+          "200",
+          "True"
+        ],
+        [
+          "2026-12-14T10:00:01.100Z",
+          "dependency",
+          "chat gpt-6-luna",
+          "returns-agent",
+          "aoai-spoke.openai.azure.com",
+          "4bf92f3577b34da6a3ce929d0e0e4736",
+          "a2",
+          "a1",
+          "200",
+          "True"
+        ]
+      ]
+    }
+  ]
+}

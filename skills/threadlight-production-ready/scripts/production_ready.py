@@ -482,7 +482,7 @@ def _hint_pipeline_scaffold_if_needed(apply_plan: dict, scaffold_cicd_flag: bool
 # endregion: cicd_scaffold
 
 
-VERSION = "0.18.0"
+VERSION = "0.19.0"
 
 # Files emitted by THIS assessor that must never be ingested by a subsequent run
 # (issue #30 — assessor idempotency). _glob_repo filters these out by basename.
@@ -1698,6 +1698,11 @@ def _scan_spec_section_11b(spec_text: str) -> dict[str, str]:
     )
     if mm:
         out["governance_hub_required"] = mm.group(1).lower() in ("yes", "true")
+    traffic = re.search(r"model[\s_-]?traffic[\s_-]?via[\s_-]?hub\W{0,5}[:=]\s*[`*\"]?(yes|no|true|false|null|~)?",
+                        section, re.I)
+    if traffic:
+        value = (traffic.group(1) or "").lower()
+        out["model_traffic_via_hub"] = True if value in ("yes", "true") else False if value in ("no", "false") else None
     return out
 
 
@@ -3568,6 +3573,68 @@ class RepoContext:
 
 # ---- pillar 1: network-posture ---------------------------------------------
 
+# NET-502: a mandatory model gateway is proven by a correlated trace (v6 item 9).
+GATEWAY_TRACE_PATH = "evidence/gateway-trace.json"
+GATEWAY_TRACE_SCHEMA = "threadlight-gateway-trace/v1"
+_GATEWAY_COLLECTOR = ("python <threadlight-skills>/skills/threadlight-production-ready/scripts/"
+                      "collect_gateway_trace.py --app <appi> --operation-id <trace id> --agent-role <role>")
+
+
+def _gateway_mandatory(ctx) -> str | None:
+    """Why the model path must go through a gateway, or None.
+
+    SPEC § 11b ``governance_hub.required: yes`` with ``model_traffic_via_hub``
+    not false (unknown counts as mandatory, as in threadlight-design), or a
+    private-profile model gateway (``specs/deployment-posture.md``
+    ``model_gateway`` / azd ``THREADLIGHT_MODEL_GATEWAY`` apim or external).
+    """
+    hub = getattr(ctx, "spec_11b", None) or {}
+    if hub.get("governance_hub_required") is True and hub.get("model_traffic_via_hub") is not False:
+        return "SPEC § 11b governance_hub.required with model traffic via the hub"
+    posture = _read_text(Path(ctx.root) / "specs" / "deployment-posture.md") or ""
+    declared = re.search(r"^model_gateway:\s*([\w-]+)", posture, re.M)
+    env = (getattr(ctx, "azd_env", None) or {}).get("THREADLIGHT_MODEL_GATEWAY", "")
+    for source, value in (("specs/deployment-posture.md model_gateway", declared.group(1) if declared else ""),
+                          ("azd THREADLIGHT_MODEL_GATEWAY", env)):
+        if value.lower() in ("apim", "external", "citadel"):
+            return f"{source}: {value}"
+    return None
+
+
+def _net502_gateway_trace(ctx) -> Finding:
+    """Correlated agent -> gateway -> model trace (evidence/gateway-trace.json) -> pass;
+    mandatory gateway with the proof missing or uncorrelated -> must-fix; else not-verified."""
+    mandatory = _gateway_mandatory(ctx)
+    path = Path(ctx.root) / GATEWAY_TRACE_PATH
+    data = None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    except (OSError, ValueError):
+        data = {}
+    if data is None:
+        reason = (f"no {GATEWAY_TRACE_PATH}: collect one correlated trace after deploy ({_GATEWAY_COLLECTOR})")
+        return (_mk_finding("NET-502", status="must-fix", detail=f"Model gateway is mandatory ({mandatory}) but "
+                            f"unproven: {reason}") if mandatory else _not_verified("NET-502", reason
+                            + "; dispatch via references/remediation-recipes/NET-502.md"))
+    op = str((data or {}).get("operation_id") or "")
+    hops = [h for h in (data or {}).get("hops") or [] if isinstance(h, dict)]
+    missing = [role for role in ("agent", "gateway", "model")
+               if not any(h.get("role") == role and op and h.get("operation_id") == op for h in hops)]
+    if (data or {}).get("schema") == GATEWAY_TRACE_SCHEMA and op and not missing:
+        return _mk_finding("NET-502", status="pass",
+                           detail=f"Correlated trace agent -> gateway -> model under operation {op} "
+                                  f"({GATEWAY_TRACE_PATH}, {data.get('source', 'unknown source')}, "
+                                  f"captured {data.get('captured_at', 'unknown')})")
+    why = ("not a threadlight-gateway-trace/v1 file" if (data or {}).get("schema") != GATEWAY_TRACE_SCHEMA or not op
+           else "no " + ", no ".join(missing) + f" hop under operation {op}")
+    detail = (f"{GATEWAY_TRACE_PATH} does not prove the gateway path: {why}. Propagate W3C trace context from "
+              f"the agent, set the gateway's Application Insights correlation protocol to W3C, then re-collect "
+              f"({_GATEWAY_COLLECTOR})")
+    if mandatory:
+        return _mk_finding("NET-502", status="must-fix", detail=f"Model gateway is mandatory ({mandatory}); {detail}")
+    return _not_verified("NET-502", detail)
+
+
 def _check_network_static(ctx: RepoContext, resolved_posture: str) -> list[Finding]:
     out: list[Finding] = []
     bicep = ctx.bicep_text
@@ -3625,9 +3692,19 @@ def _check_network_static(ctx: RepoContext, resolved_posture: str) -> list[Findi
         status="pass" if has_delegation else "should-fix",
         detail=f"Subnet delegation found: {detail_extra}" if has_delegation
                else "No subnet delegation found on any declared VNet (and no ACA env / App Service plan that would require one)"))
+    # NET-502 is evidence-based (a file written after deploy), so it is read here
+    # whenever the gateway is mandatory or a trace was collected; the live tier
+    # then skips it.
+    net502 = None
+    if _gateway_mandatory(ctx) or (Path(ctx.root) / GATEWAY_TRACE_PATH).is_file():
+        net502 = _net502_gateway_trace(ctx)
+        out.append(net502)
+    ctx.net502_from_evidence = net502 is not None
     # Citadel-specific are not-applicable when not Citadel
     if resolved_posture != POSTURE_CITADEL:
         for fid in ("NET-501", "NET-502", "NET-503"):
+            if fid == "NET-502" and net502 is not None:
+                continue
             out.append(_mk_finding(fid, status="not-applicable",
                 detail=f"Resolved posture is {resolved_posture}; Citadel-spoke check skipped"))
     return out
@@ -3733,10 +3810,14 @@ def _check_network_live(ctx: RepoContext, tiers: dict[int, bool], resolved_postu
                         evidence_refs=["E-NET-501"]))
         # Not run here, so not verified: a check that never executed is not a
         # must-fix (B5). The recipe dispatches the sibling skill that runs it.
-        findings.append(_not_verified("NET-502",
-            "Not run by production-ready: the Citadel-spoke connection check belongs to the "
-            "`threadlight-citadel-spoke` sibling skill. Dispatch via the recipe at "
-            "references/remediation-recipes/NET-502.md."))
+        # A mandatory gateway or a collected trace was already judged from
+        # evidence/gateway-trace.json by the static tier (v6 item 9).
+        if not getattr(ctx, "net502_from_evidence", False):
+            findings.append(_not_verified("NET-502",
+                "Not run by production-ready: the Citadel-spoke connection check belongs to the "
+                "`threadlight-citadel-spoke` sibling skill. Dispatch via the recipe at "
+                "references/remediation-recipes/NET-502.md, and prove the model path with "
+                "scripts/collect_gateway_trace.py (evidence/gateway-trace.json)."))
         findings.append(_not_verified("NET-503",
             "Tier 5 Citadel/APIM product-policy probe remains experimental (set --include-experimental to enable)"))
     return findings, evidence

@@ -632,6 +632,39 @@ events, preferring the complete message when available.
 **Important:** Always parse both event types. Some responses only emit deltas
 without a final complete message event.
 
+### Responses protocol (opt-in, `THREADLIGHT_AGENT_PROTOCOL=responses`)
+
+Default: Invocations only, unchanged. With `THREADLIGHT_AGENT_PROTOCOL=responses`
+the container composes `InvocationAgentServerHost` and `ResponsesAgentServerHost`
+(the multi-protocol composition documented in `azure-ai-agentserver-invocations`;
+Learn: "a Hosted agent can support both protocols simultaneously",
+[hosted agents](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents))
+and serves `/responses` next to `/invocations` on the same Copilot conversation
+logic. A request with a conversation id, or chained by `previous_response_id`,
+continues its Copilot session (the chain map is in memory: after a restart a
+`previous_response_id` chain starts a new Copilot conversation; a conversation id
+does not). Toolbox turns use a fresh session as on `/invocations`. The image
+needs `azure-ai-agentserver-responses==2.4.0` (hashed), which
+`generate_only.py --protocol responses` adds with the `responses` protocol entry
+in `azure.yaml`. Any other value fails at startup; the voice front-end needs
+Invocations. Tested offline on the real AgentServer hosts with a fake Copilot
+client; the deployed Responses endpoint is not verified live.
+
+### Citation check (`THREADLIGHT_CITATION_CHECK=drop|mark|off`)
+
+Every bracketed document citation of an assistant message (`[POL-HR-005 v1.4 §2]`,
+several separated by `;`) is checked against the tool results of the same turn:
+the document id must appear in one retrieved record and, when the citation names
+a clause (`§2`, `section 2`, `clause 2`), that record must carry it (a `clause`/
+`section` field or the clause marker in its text). `drop` removes the unverified
+citations and appends how many were removed, `mark` appends ` (unverified)`,
+`off` (the container default) leaves the text alone; generate-only sets `drop`
+for grounded pilots. Business rule ids (`BR-<n>`, `THREADLIGHT_CITATION_IGNORE`
+regex) are SPEC rules, not retrieved documents. It applies to the final answer
+(`"stream": false`, Responses, voice) and to the streamed `assistant.message`
+event (deltas already sent are not rewritten). The turn span records
+`threadlight.citations.checked`, `.unverified` and `.action`: counts only.
+
 ### Durable turns (opt-in, `THREADLIGHT_DURABLE_TURNS=1`)
 
 Without it a turn is one synchronous SSE stream (the `invoke_agent.py` deadline is

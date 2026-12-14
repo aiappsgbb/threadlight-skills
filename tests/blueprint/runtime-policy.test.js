@@ -275,6 +275,11 @@ test('runtime policy file declares the supported selectors, compatible combinati
       protocol: 'invocations',
     },
     {
+      framework: 'microsoft-copilot-sdk',
+      runtime_shape: 'agent',
+      protocol: 'responses',
+    },
+    {
       framework: 'microsoft-agent-framework',
       runtime_shape: 'agent',
       protocol: 'responses',
@@ -303,6 +308,16 @@ test('runtime policy file declares the supported selectors, compatible combinati
     compatibleCombinationKeys.has(tupleKey(policy.default)),
     'compatible_combinations must include the default selector tuple',
   );
+  // Operator-only tuples (v6 item 8: Copilot SDK + Responses opt-in) are
+  // compatible but reached only through explicit-supported-choice, never by
+  // house routing and never as the default.
+  assert.deepStrictEqual(policy.operator_only_combinations, [
+    { framework: 'microsoft-copilot-sdk', runtime_shape: 'agent', protocol: 'responses' },
+  ]);
+  for (const tuple of policy.operator_only_combinations) {
+    assert.ok(compatibleCombinationKeys.has(tupleKey(tuple)), 'operator-only tuples must be compatible');
+    assert.notStrictEqual(tupleKey(tuple), tupleKey(policy.default), 'an operator-only tuple is never the default');
+  }
 });
 
 test('runtime policy declares contract ownership, regional constraints, and route lifecycle', () => {
@@ -351,7 +366,10 @@ test('runtime policy routes are ordered, non-empty, and concrete routes align wi
   assert.deepStrictEqual(priorities, [...priorities].sort((a, b) => a - b));
   assert.strictEqual(new Set(priorities).size, priorities.length, 'route priorities must be unique');
 
-  const compatibleCombinationKeys = new Set(policy.compatible_combinations.map(tupleKey));
+  const operatorOnlyKeys = new Set((policy.operator_only_combinations || []).map(tupleKey));
+  const compatibleCombinationKeys = new Set(
+    policy.compatible_combinations.map(tupleKey).filter((key) => !operatorOnlyKeys.has(key)),
+  );
   const concreteRouteKeys = [];
 
   for (const route of policy.routes) {
@@ -393,7 +411,7 @@ test('runtime policy routes are ordered, non-empty, and concrete routes align wi
   assert.deepStrictEqual(
     [...new Set(concreteRouteKeys)].sort(),
     [...compatibleCombinationKeys].sort(),
-    'concrete policy routes must cover each compatible selector tuple exactly once',
+    'concrete policy routes must cover each compatible, non-operator-only selector tuple exactly once',
   );
 
   const defaultAgentRoute = policy.routes.find((route) => route.id === policy.default.policy_route);

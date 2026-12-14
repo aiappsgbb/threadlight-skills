@@ -554,7 +554,7 @@ def test_shipped_template_resolves_c1_c2(tmp_path):
 
 REVIEW_FALSE_POSITIVES = ("REL-001", "COST-001", "HITL-002", "HITL-101", "SEC-005",
                           "SEC-101", "SEC-102", "SEC-103", "SEC-104", "SEC-105", "SEC-106",
-                          "NET-502", "IAM-006", "SEC-007", "SRE-001")
+                          "IAM-006", "SEC-007", "SRE-001")
 
 
 @needs_bicep
@@ -578,6 +578,10 @@ def test_template_project_all_pillars_have_no_review_false_positives(tmp_path, m
     # The verdict stays honest: real gaps of this template project still fire.
     for fid in ("IAM-005", "IAM-010", "IAM-102"):
         assert status.get(fid) == "must-fix", (fid, status.get(fid))
+    # v6 item 9 supersedes B5 for a MANDATORY gateway: the hub carries model
+    # traffic (model_traffic_via_hub null counts as yes) and no correlated trace
+    # was collected, so the model path is unproven: must-fix, not a false positive.
+    assert status.get("NET-502") == "must-fix"
     # Fixed in the shipped template (C1, C2): reported, not must-fix.
     assert status.get("RAI-001") == "pass"
     assert status.get("IAM-008") == "should-fix"

@@ -484,6 +484,11 @@
       "protocol": "invocations"
     },
     {
+      "framework": "microsoft-copilot-sdk",
+      "runtime_shape": "agent",
+      "protocol": "responses"
+    },
+    {
       "framework": "microsoft-agent-framework",
       "runtime_shape": "agent",
       "protocol": "responses"
@@ -494,23 +499,29 @@
       "protocol": "responses"
     }
   ],
-  "unsupported_combinations": [
+  "operator_only_combinations": [
     {
       "framework": "microsoft-copilot-sdk",
       "runtime_shape": "agent",
-      "protocol": "responses",
-      "platform_status": "documented: hosted agents can wrap other frameworks and agent SDKs with azure-ai-agentserver-responses or azure-ai-agentserver-invocations",
-      "platform_source": "https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents",
-      "repo_status": "not-implemented",
-      "repo_evidence": "skills/threadlight-deploy/references/hosted-agent/ghcp/references: container.py serves InvocationAgentServerHost only and yaml/azure.yaml declares protocol: invocations",
-      "design_question": "The request names the Copilot SDK with the Responses protocol. The Threadlight GHCP template serves Invocations only. Keep the Copilot SDK on invocations, or move to MAF + responses? (Building a Copilot SDK Responses host is outside the shipped templates.)",
-      "choices": [
-        "microsoft-copilot-sdk + agent + invocations",
-        "microsoft-agent-framework + agent + responses"
-      ],
-      "agent_may_resolve_on_own_initiative": false
+      "protocol": "responses"
     }
   ],
+  "unsupported_combinations": [],
+  "copilot_sdk_responses": {
+    "tuple": {
+      "framework": "microsoft-copilot-sdk",
+      "runtime_shape": "agent",
+      "protocol": "responses"
+    },
+    "platform_status": "documented: hosted agents can wrap other frameworks and agent SDKs with azure-ai-agentserver-responses or azure-ai-agentserver-invocations, and one agent can serve both protocols",
+    "platform_source": "https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents",
+    "repo_status": "implemented-opt-in",
+    "repo_evidence": "skills/threadlight-deploy/references/hosted-agent/ghcp/references/container.py: THREADLIGHT_AGENT_PROTOCOL=responses composes InvocationAgentServerHost + ResponsesAgentServerHost (azure-ai-agentserver-responses 2.4.0) and serves /responses next to /invocations; generate_only.py --protocol responses (or specs/foundation.md protocol: responses) declares both protocols and pins the package",
+    "live_status": "tested offline (real AgentServer hosts, fake Copilot client); not verified live",
+    "default": false,
+    "design_question": "The request names the Copilot SDK with the Responses protocol. The GHCP template serves it as an opt-in next to Invocations (the chat workspace, demo check and evals keep using /invocations). Confirm the opt-in with the SE; never the default.",
+    "agent_may_resolve_on_own_initiative": false
+  },
   "routes": [
     {
       "id": "explicit-supported-choice",
