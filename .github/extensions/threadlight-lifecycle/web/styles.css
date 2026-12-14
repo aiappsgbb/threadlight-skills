@@ -385,6 +385,77 @@ textarea::placeholder {
   color: var(--danger);
 }
 
+.run-live {
+  max-width: 70ch;
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.run-now {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.run-now .icon {
+  margin-top: 0.2rem;
+  color: var(--accent-text);
+}
+
+.run-now strong {
+  font-weight: 600;
+}
+
+.run-now.run-blocked .icon {
+  color: var(--danger);
+}
+
+.run-detail,
+.run-first {
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.run-demo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  align-items: center;
+}
+
+.demo-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--accent-text);
+  border-radius: var(--radius);
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.demo-link:hover {
+  background: var(--accent-wash);
+}
+
+.demo-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.demo-host {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
 .plan-note {
   color: var(--muted);
   font-size: 0.8125rem;

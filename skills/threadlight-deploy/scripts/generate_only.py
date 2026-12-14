@@ -1673,6 +1673,17 @@ skipped).
 {reach}"""
 
 
+_DEMO_CHECK_STEP = """   It warms the MCP server and the agent, asks the SPEC § 9 demo question,
+   checks that the answer cites a business rule and that the chat page returns
+   200, and prints `PASS` or `FAIL` with the time. On `FAIL`, fix what it names
+   and run it again; it is also the "is it still up" check during the day. With
+   threadlight-auto, add `--orchestrator <threadlight-skills>/skills/threadlight-auto/references/orchestrator.py`
+   to record the passing answer as the first answer (`--run --first-answer demo-check`).
+   Then record a backup video of one good answer (the chat page answering with
+   its sources), so a network or capacity failure during the demo still has
+   something to show."""
+
+
 def _demo_md(agent: str, question: str | None, private: bool) -> str:
     """DEPLOY.md "How to demo it": the URL to open, one question, the warm-up and what to show (v6 item 1)."""
     ask = f"> {question}" if question else "> (a question from `tests/killer-prompts.md` or `evals/eval_dataset.jsonl`)"
@@ -1684,19 +1695,21 @@ The chat page runs on the internal Container Apps environment, so open it from
 inside the VNet through the access path in SPEC § 11f `demo_access_path`
 (for example the jumpbox browser); the laptop reaches nothing there.
 
-1. 15 minutes before: warm the MCP server (`azd env set MCP_MIN_REPLICAS 1 &&
-   azd provision` from the laptop) and ask the question below once with
-   `python scripts/private/vnet_run.py run 'azd ai agent invoke {agent} "<question>"'`.
-2. Get the URL with `azd env get-value WORKSPACE_FQDN` and open `https://<fqdn>/`
+1. 15 minutes before: keep the MCP server warm (`azd env set MCP_MIN_REPLICAS 1 &&
+   azd provision` from the laptop).
+2. 10 minutes before: run the demo check inside the VNet,
+   `python scripts/private/vnet_run.py run 'python3 scripts/demo_check.py'`.
+{_DEMO_CHECK_STEP}
+3. Get the URL with `azd env get-value WORKSPACE_FQDN` and open `https://<fqdn>/`
    in the browser inside the VNet.
-3. Ask:
+4. Ask:
 
    {ask}
 
-4. Show the answer and its sources: the documents and clauses it cites. An
-   answer without sources usually means a cold MCP server; ask again after the
-   warm-up.
-5. After the demo: `azd env set MCP_MIN_REPLICAS 0 && azd provision`.
+5. Show the answer and its sources: the documents and clauses it cites. An
+   answer without sources usually means a cold MCP server; run the demo check
+   again.
+6. After the demo: `azd env set MCP_MIN_REPLICAS 0 && azd provision`.
 """
     return f"""
 ## How to demo it
@@ -1711,24 +1724,35 @@ inside the VNet through the access path in SPEC § 11f `demo_access_path`
 
    On another network (customer Wi-Fi, VPN, hotspot) your public IP changes:
    set it again and run `azd provision` before the demo.
-2. 15 minutes before: warm the MCP server and ask the question below once
-   (see *Before each live demo* above):
-
-   ```sh
-   azd env set MCP_MIN_REPLICAS 1 && azd provision
-   azd ai agent invoke {agent} "<question>"
-   ```
-
-3. Open the URL printed by `echo "https://$(azd env get-value WORKSPACE_FQDN)/"`.
-4. Ask:
+2. 15 minutes before: keep the MCP server warm (see *Before each live demo*
+   above): `azd env set MCP_MIN_REPLICAS 1 && azd provision`.
+3. 10 minutes before: run the demo check, `python scripts/demo_check.py`.
+{_DEMO_CHECK_STEP}
+4. Open the URL printed by `echo "https://$(azd env get-value WORKSPACE_FQDN)/"`.
+5. Ask:
 
    {ask}
 
-5. Show the answer and its sources: the documents and clauses it cites. An
-   answer without sources usually means a cold MCP server; ask again after the
-   warm-up.
-6. After the demo: `azd env set MCP_MIN_REPLICAS 0 && azd provision`.
+6. Show the answer and its sources: the documents and clauses it cites. An
+   answer without sources usually means a cold MCP server; run the demo check
+   again.
+7. After the demo: `azd env set MCP_MIN_REPLICAS 0 && azd provision`.
 """
+
+
+def render_demo_check(agent: str, scen: list[dict[str, Any]], rules: dict[str, str], chat: bool) -> str:
+    """scripts/demo_check.py: warm-up, one known SPEC § 9 question with a cited rule, chat page 200 (v6 item 7)."""
+    demo = next((s for s in scen if s.get("query")), {})
+    expected = [r for r in demo.get("business_rules") or [] if isinstance(r, str)]
+    config = {
+        "agent": agent,
+        "scenario": str(demo.get("id") or ""),
+        "question": str(demo.get("query") or ""),
+        "citations": expected + [r for r in rules if r not in expected],
+        "chat": chat,
+    }
+    return (GEN / "templates" / "demo_check.py.tmpl").read_text(encoding="utf-8").replace(
+        "__DEMO_CHECK_CONFIG__", repr(config))
 
 
 def _voice_deploy_md(agent: str, voice: dict[str, str]) -> str:
@@ -1895,8 +1919,14 @@ azd ai agent invoke {agent} "<a killer prompt>"   # expect a cited answer, not t
 azd env set MCP_MIN_REPLICAS 0 && azd provision   # after the demo
 ```
 
+`python scripts/demo_check.py` does the warm-up and the check in one command:
+it waits for an MCP replica, asks the SPEC § 9 demo question, checks that the
+answer cites a business rule (and that the chat page returns 200 when there is
+one) and prints `PASS` or `FAIL` with the time. Run it 10 minutes before the
+demo; it changes nothing in Azure and is optional.
+
 With `--profile private`, run `azd provision` from the laptop and the invoke
-through `scripts/private/vnet_run.py run`.
+(or the demo check) through `scripts/private/vnet_run.py run`.
 
 ## Record deploy evidence
 
@@ -2524,6 +2554,7 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         "evals/run_evals.py": (GEN / "templates" / "run_evals.py.tmpl").read_text(encoding="utf-8"),
         "scripts/record_deploy_evidence.py": (GEN / "templates" / "record_deploy_evidence.py.tmpl").read_text(
             encoding="utf-8"),
+        "scripts/demo_check.py": render_demo_check(agent, scen, rules, workspace),
         "evals/requirements.lock": (GEN / "locks" / "evals.requirements.lock").read_text(encoding="utf-8"),
         "specs/deployment-posture.md": render_posture(project, profile, gateway),
         "specs/deferred-steps.md": render_deferred(project, deferred_extra),
@@ -2658,6 +2689,7 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         (project_dir / "hooks" / "preflight.sh").chmod(0o755)
     (project_dir / "evals" / "run_evals.py").chmod(0o755)
     (project_dir / "scripts" / "record_deploy_evidence.py").chmod(0o755)
+    (project_dir / "scripts" / "demo_check.py").chmod(0o755)
     for rel in text_outputs:
         if private and rel.endswith((".sh", "vnet_run.py")):
             (project_dir / rel).chmod(0o755)

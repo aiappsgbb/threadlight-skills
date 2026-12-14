@@ -16,7 +16,7 @@ description: >
   DO NOT USE FOR: per-stage control (use threadlight-design / -deploy /
   -safe-check directly), production CI/CD, Foundry autopilot (use threadlight-deploy).
 metadata:
-  version: "1.8.0"
+  version: "1.9.0"
 ---
 
 # `threadlight-auto` — Full-auto Threadlight driver
@@ -460,6 +460,20 @@ are unchanged.
 > preserves its supplied runtime, and Deploy remains the final policy gate.
 > Canonical default tuple: `microsoft-copilot-sdk` + `agent` + `invocations` (`policy_route: default-agent`).
 
+## Open the Lifecycle Canvas (bootstrap)
+
+When the host offers the plugin's `threadlight-lifecycle` canvas (GitHub
+Copilot App with Canvas/extensions enabled), open it once, before the first
+`--run`: call `open_canvas` with `canvasId: "threadlight-lifecycle"` (for
+example `instanceId: "threadlight-lifecycle"`, no input). It reads only the
+workspace artifacts and `.threadlight/auto-next.json`, follows every `--run`
+call live (no refresh needed) and shows what runs now, the one blocker, the time
+to the first answer and an **Open the demo** link once the azd env has
+`WORKSPACE_FQDN`. It never runs anything: its buttons send a request to chat,
+which you confirm as usual. If the host has no such canvas, or opening it fails,
+keep going in chat: the STATUS line carries the same facts. Do not retry, and
+never block the run on it.
+
 ## Run to the end — `orchestrator.py --run`
 
 One command drives design → deploy → check → demo link. Stages are skills you
@@ -492,7 +506,9 @@ link comes right after `deploy` (and `safe_check`), before the advisory stages
   project or model. Right after `azd up`, ask one demo question
   (`azd ai agent invoke <agent> "<question>"`, the warm-up) and record it:
   `orchestrator.py --workspace <pilot> --run --first-answer invoke` (or
-  `--first-answer demo-check` for an answer seen in the chat page).
+  `--first-answer demo-check` for an answer seen in the chat page;
+  `python scripts/demo_check.py --orchestrator <threadlight-skills>/skills/threadlight-auto/references/orchestrator.py`
+  in the generated pilot records it itself when its check passes).
 - **Timing.** Every `--run` updates `.threadlight/auto-timing.json`: when the
   run started, each handed-off stage's `started_at` (first handoff) and
   `ended_at` (the first `--run` that finds its evidence passing), the preflight

@@ -7,6 +7,39 @@ field.
 
 ## [Unreleased]
 
+### 2.89.0: the canvas opens and follows the run; a demo check for demo day
+
+- **Why.** v6 items 6 and 7. In the December field test the Agentic Loop canvas
+  opened by itself and showed progress; the Threadlight Lifecycle Canvas was
+  opened by no skill and showed no `--run` state. A cold MCP start gave a wrong
+  answer in a demo, and there was no warm-up command, no "is it still up" check
+  and no recorded fallback.
+- **Canvas** (`threadlight-auto` 1.9.0). Auto opens the `threadlight-lifecycle`
+  canvas (`open_canvas`) before the first `--run` when the host offers it, and
+  keeps going in chat when it does not. The Canvas shows the `run` block of
+  `.threadlight/auto-next.json`: what runs now (stage and skill) or where the
+  run stopped and its fix, the time to the first answer, and an **Open the
+  demo** link. `orchestrator.py --run` records `run.demo_url` (a plain https
+  URL, only for a DNS host name in `WORKSPACE_FQDN`) and `run.demo_private`,
+  and replaces `auto-next.json` in one rename so the live watcher never reads
+  half of it. **Refresh the plan** asks chat to continue a `--run` loop with
+  `--run`, so its status survives.
+- **Security model kept.** Open the demo is a plain link, not an intent: the
+  Canvas spawns nothing, adds no endpoint and never reads `.env`; it shows the
+  link only for an `https` URL without credentials or port (projector and page
+  both check it), with `rel="noopener noreferrer"`, and every response now sets
+  `Referrer-Policy: no-referrer` so the capability token never leaves.
+- **Demo check** (`threadlight-deploy` 1.14.0). generate-only ships
+  `scripts/demo_check.py` (standard library + azd): it warms the MCP server and
+  the agent, asks the SPEC § 9 demo question, checks the answer cites a business
+  rule and the chat page returns 200, prints PASS/FAIL with the time, and with
+  `--orchestrator <path>` records `--run --first-answer demo-check`. DEPLOY.md
+  *How to demo it*: run it 10 minutes before and record a backup video of one
+  good answer.
+- **Expert path kept.** The canvas stays optional; `--commit`, `--dry-run` and
+  single skills are unchanged; the demo check is optional and changes nothing
+  in Azure (`--no-warm`, `--question`, `--cite`, `--timeout`).
+
 ### 2.88.0: fast first answer: reuse what exists, measure the path to the first answer
 
 - **Why.** In the December field test Agentic Loop Rapid reached a first answer

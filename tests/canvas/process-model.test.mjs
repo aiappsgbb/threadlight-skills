@@ -7,6 +7,7 @@ import {
   assessPlan,
   buildProcessModel,
   parseSpec,
+  safeDemoUrl,
 } from "../../.github/extensions/threadlight-lifecycle/lib/process-model.mjs";
 import { validateIntent } from "../../.github/extensions/threadlight-lifecycle/lib/intents.mjs";
 
@@ -776,4 +777,107 @@ test("pilot value page summary is relayed, never invented", () => {
     assert.equal(view.goLive.value.state, "invalid", JSON.stringify(forged));
     assert.equal(view.goLive.value.page, null);
   }
+});
+
+// v6 item 6: the Canvas follows `orchestrator.py --run` live.
+function withRun(run, decisions = { deploy: { decision: "run", reason: "not deployed" } }) {
+  return { ...plan(decisions), run };
+}
+
+test("a --run block shows what runs now, its skill and the first-answer time", () => {
+  const view = buildProcessModel(
+    base({
+      plan: withRun({
+        status: "waiting",
+        stage: "deploy",
+        skill: "threadlight-deploy",
+        do: "generate and run azd up in the existing azd env",
+        next_step: "threadlight-deploy: generate and run azd up; then call --run again",
+        demo: "https://chat.example.azurecontainerapps.io/",
+        demo_url: "https://chat.example.azurecontainerapps.io/",
+        demo_private: false,
+        timing: { time_to_first_answer_seconds: 725.4 },
+        updated_at: "2026-08-06T08:30:00+00:00",
+      }),
+      planStatus: { status: "current", decidedAt: DECIDED_AT },
+    }),
+  );
+  assert.equal(view.run.status, "waiting");
+  assert.equal(view.run.stage, "deploy");
+  assert.equal(view.run.stageTitle, STAGE_CATALOG.deploy.title);
+  assert.equal(view.run.skill, "threadlight-deploy");
+  assert.equal(view.run.detail, "generate and run azd up in the existing azd env");
+  assert.equal(view.run.blocker, null);
+  assert.equal(view.run.firstAnswerSeconds, 725.4);
+  assert.deepEqual(view.run.demo, { url: "https://chat.example.azurecontainerapps.io/", private: false });
+});
+
+test("a blocked --run names its one fix and an unknown skill is dropped", () => {
+  const view = buildProcessModel(
+    base({
+      plan: withRun({
+        status: "blocked",
+        stage: "preflight",
+        skill: "rm -rf",
+        next_step: "az login --tenant <tenant>",
+        demo: null,
+        demo_url: null,
+      }),
+      planStatus: { status: "current", decidedAt: DECIDED_AT },
+    }),
+  );
+  assert.equal(view.run.status, "blocked");
+  assert.equal(view.run.blocker, "az login --tenant <tenant>");
+  assert.equal(view.run.skill, null);
+  assert.equal(view.run.demo, null);
+  assert.equal(view.run.firstAnswerSeconds, null);
+});
+
+test("Open the demo accepts only a plain https URL", () => {
+  for (const url of [
+    "http://chat.example.azurecontainerapps.io/",
+    "javascript:alert(1)",
+    "https://user:pw@chat.example.io/",
+    "https://chat.example.io:8443/",
+    "https://chat example/",
+    "data:text/html,hi",
+    "https://chat.example.azurecontainerapps.io/ (private network: open it from the VNet, see DEPLOY.md)",
+    42,
+  ]) {
+    assert.equal(safeDemoUrl(url), null, String(url));
+  }
+  assert.equal(safeDemoUrl("https://chat.example.io/"), "https://chat.example.io/");
+  const view = buildProcessModel(
+    base({
+      plan: withRun({ status: "done", stage: null, demo_url: "http://chat.example.io/" }),
+      planStatus: { status: "current", decidedAt: DECIDED_AT },
+    }),
+  );
+  assert.equal(view.run.status, "done");
+  assert.equal(view.run.demo, null);
+});
+
+test("no run block, or an invalid plan, shows no live run", () => {
+  assert.equal(
+    buildProcessModel(base({ plan: plan({}), planStatus: { status: "current", decidedAt: DECIDED_AT } })).run,
+    null,
+  );
+  assert.equal(
+    buildProcessModel(
+      base({
+        plan: { run: { status: "done", demo_url: "https://chat.example.io/" } },
+        planStatus: { status: "invalid", decidedAt: null },
+      }),
+    ).run,
+    null,
+  );
+  assert.equal(
+    buildProcessModel(
+      base({
+        plan: withRun({ status: "exploded", stage: "deploy" }),
+        planStatus: { status: "current", decidedAt: DECIDED_AT },
+      }),
+    ).run,
+    null,
+  );
 });

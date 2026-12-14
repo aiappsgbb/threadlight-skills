@@ -314,3 +314,32 @@ test("workspace watcher ignores unreadable azd env directories and still watches
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("workspace watcher follows every orchestrator --run rewrite of auto-next.json", async () => {
+  const root = await createScratchWorkspace("workspace-watcher-run");
+  let state;
+
+  try {
+    state = await observe(root);
+    // The first --run creates .threadlight; later calls replace auto-next.json
+    // atomically (temporary file + rename), as orchestrator.py writes it.
+    await mkdir(path.join(root, ".threadlight"));
+    await waitForRefreshes(state, state.baseline + 1);
+    await settle(state);
+    for (const status of ["waiting", "blocked", "done"]) {
+      const before = state.refreshes;
+      const temporary = path.join(root, ".threadlight", ".auto-next.json.tmp");
+      await writeFile(temporary, `${JSON.stringify({ run: { status } })}\n`);
+      await rename(temporary, path.join(root, ".threadlight", "auto-next.json"));
+      await waitForRefreshes(state, before + 1);
+      await settle(state);
+    }
+    assert.ok(
+      state.events.some((e) => e.target === path.join(root, ".threadlight") && e.filename === "auto-next.json"),
+    );
+    assert.deepEqual(state.errors, []);
+  } finally {
+    state?.watcher.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

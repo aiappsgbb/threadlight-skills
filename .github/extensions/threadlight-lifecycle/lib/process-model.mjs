@@ -1166,6 +1166,78 @@ function buildTechnical({ phases, plan, planStatus, errors }) {
   return { skills, evidence, handoffs, errors: Array.isArray(errors) ? errors : [] };
 }
 
+// ---------------------------------------------------------------------------
+// Live run: the `run` block `orchestrator.py --run` writes into auto-next.json
+// ---------------------------------------------------------------------------
+
+const RUN_STATUSES = new Set(["waiting", "blocked", "done"]);
+const RUN_TEXT_MAX = 600;
+const DEMO_HOST =
+  /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+
+/**
+ * The demo link the Canvas may show: a plain https URL on a DNS host name, with
+ * no credentials and no explicit port. Anything else (http, javascript:, data:,
+ * annotated text) is refused, so the link can never be a script or a downgrade.
+ */
+export function safeDemoUrl(value) {
+  if (typeof value !== "string" || value.length > 2048) {
+    return null;
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (
+    url.href !== value ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.port ||
+    !DEMO_HOST.test(url.hostname)
+  ) {
+    return null;
+  }
+  return url.href;
+}
+
+function boundedText(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const text = value.trim();
+  if (!text) {
+    return null;
+  }
+  return text.length > RUN_TEXT_MAX ? `${text.slice(0, RUN_TEXT_MAX - 1)}…` : text;
+}
+
+function buildRun(plan, planStatus) {
+  if (!["current", "stale", "unverified"].includes(planStatus.status)) {
+    return null;
+  }
+  const run = plan?.run;
+  if (!isPlainObject(run) || !RUN_STATUSES.has(run.status)) {
+    return null;
+  }
+  const stage = typeof run.stage === "string" && STAGE_ID.test(run.stage) ? run.stage : null;
+  const url = safeDemoUrl(run.demo_url);
+  const seconds = run.timing?.time_to_first_answer_seconds;
+  return {
+    status: run.status,
+    stage,
+    stageTitle: stage ? stageEntry(stage).title : null,
+    skill: typeof run.skill === "string" && SKILL_IDS.has(run.skill) ? run.skill : null,
+    detail: run.status === "waiting" ? boundedText(run.do) : null,
+    blocker: run.status === "blocked" ? boundedText(run.next_step) : null,
+    firstAnswerSeconds: Number.isFinite(seconds) && seconds >= 0 ? seconds : null,
+    demo: url ? { url, private: run.demo_private === true } : null,
+    updatedAt: parseTime(run.updated_at)?.toISOString() ?? null,
+  };
+}
+
 // specs/manifest.json `action_mode` as declared by threadlight-design. A label
 // only: whether the design is consistent is checked by the planner and
 // safe-check, never inferred here.
@@ -1216,6 +1288,7 @@ export function buildProcessModel({
     updatedAt: generatedAt,
     pilot: { name, description, actionMode: buildActionMode(manifest) },
     now: buildNow({ empty, planStatus, proofPath, plan, readiness: readinessView }),
+    run: empty ? null : buildRun(plan, planStatus),
     plan: {
       status: planStatus.status,
       reason: planStatus.reason ?? null,
