@@ -7,6 +7,36 @@ field.
 
 ## [Unreleased]
 
+### 2.87.0: one command that runs to the end, and a preflight that fails in minute one
+
+- **Why.** In the December field test both Threadlight runs used the planner
+  only with `--dry-run` and the agent drove the skills by hand; capacity and
+  PyPI problems surfaced mid-build, not before it.
+- **`orchestrator.py --run`** (`threadlight-auto` 1.7.0). Drives the existing
+  `execute()` DAG with a handoff worker: each call hands the first runnable
+  stage to the coding agent (skill, what to do, completion command) in
+  `.threadlight/auto-next.json` and prints one line,
+  `STATUS: done | waiting on <stage> | blocked at <stage>`, with the next step
+  and the demo URL (`WORKSPACE_FQDN`) once the azd env has it. The agent keeps
+  calling it until done or blocked. Every call replans from the artifacts on
+  disk, so a dropped session resumes where it stopped; a deployment with
+  `AGENT_FQDN` is never provisioned again, and governed deploy attempts keep
+  their start/complete records. The same stage handed off three times without
+  passing evidence stops as blocked (`--retry-stage` hands it off again).
+  Exit codes: 0 done, 3 waiting, 1 blocked.
+- **Executable preflight** (`references/preflight.py`). Read-only, before
+  anything is created: CLI versions and the `azure.ai.agents` extension, az/azd
+  sign-in and subscription, model quota in the region, Container Apps in the
+  region for every profile (read-only F-24 signals, `THREADLIGHT_ACA_CAPACITY_PROBE`),
+  Owner or Contributor + User Access Administrator, pip index reachability
+  (when public PyPI fails it proposes the proxy in `THREADLIGHT_PYPI_PROXY`,
+  never a default), Docker only for local builds. One fix line per gap;
+  `--run` stops on a blocking gap and reuses a passing report for an hour.
+- **Expert path kept.** `--dry-run`, `--commit`, `--start-stage` /
+  `--complete-stage` and single-skill calls are unchanged; `--skip-preflight`,
+  `--skip-probe <name>`, `--region`, `--model` and `--subscription` override
+  the defaults.
+
 ### 2.86.0: demo chat by default for a demo sandbox, customer context from Work IQ first
 
 - **Why.** In the December field test the Agentic Loop plugin gave the SE a

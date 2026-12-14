@@ -22,7 +22,12 @@ The existing state/cascade behavior below remains the default for other pilots.
 contract. The Python planner in `references/orchestrator.py` reads this file to
 decide what can resume; it does **not** write or migrate
 `.threadlight/auto-state.json`. When invoked with `--commit`, `orchestrator.py`
-writes `.threadlight/auto-next.json` for the coding agent to consume. Format:
+writes `.threadlight/auto-next.json` for the coding agent to consume. With
+`--run` it writes the same plan plus a `run` block (`status`
+`done | waiting | blocked`, `stage`, `skill`, `do`, `complete_with`, `then`,
+`handoff_count`, `executed`, `next_step`, `demo`, `line`, `preflight`), and the
+preflight report goes to `.threadlight/preflight-probes.json`. Neither file
+changes `auto-state.json`. Format:
 pretty-printed JSON written by the guidance/agent side.
 
 > **Schema.** Stage names are `preflight / design / deploy / safe_check /
