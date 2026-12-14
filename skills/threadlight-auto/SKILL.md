@@ -16,7 +16,7 @@ description: >
   DO NOT USE FOR: per-stage control (use threadlight-design / -deploy /
   -safe-check directly), production CI/CD, Foundry autopilot (use threadlight-deploy).
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
 ---
 
 # `threadlight-auto` — Full-auto Threadlight driver
@@ -287,6 +287,22 @@ Parsing rules:
 - **Region** — look for `region=<name>` or `in <region>`, default `westus3`. On a quota failure the F-03 fallback follows the [region fallback policy](#region-fallback-policy): never outside a declared SPEC § 12 residency, never automatic for a production-bound pilot
 - **Workspace dir** — derived from `<customer-slug>-<scenario>`, written to `~/Repos/<slug>/` if not specified
 
+**A demo brief needs no skill names, flags or profiles.** For example: *"Tomorrow
+I'm showing HR an assistant on our 5 policies; I want to open it from my laptop
+and see the sources."* Pass the sentence to `threadlight-design` as it is:
+
+- Design Step 1a gathers the customer context from Work IQ (the `workiq` MCP
+  server) when the brief names a customer or a process, asks only what is still
+  missing and records the rest as defaults. "skip Work IQ" in the brief, or
+  `workiq: skip` below, turns it off.
+- Design applies its *Demo brief defaults*: `deployment_target: demo-sandbox`,
+  a web chat declared in SPEC § 8 as a default, synthetic data, no gateway.
+  Deploy keeps its default `--profile fast-poc` (public endpoints; the chat
+  page is reachable from the IP allow-list set to the SE's laptop IP).
+- Use `--profile private`, an API-only, voice, Teams or email channel, or
+  Citadel only when the brief asks for them (or the structured fields below
+  set them).
+
 ### Structured (power-user override)
 
 ```
@@ -297,7 +313,16 @@ Use threadlight-auto with:
   env: dev
   region: westus3
   workspace: ~/Repos/contoso-claim-triage
+  # Optional; each one overrides a design default (omit to keep it):
+  mode: full                     # full | fast-poc
+  channel: teams                 # web | voice | teams | email | api-only | none
+  network: private-required      # public | private-required  (deploy --profile private)
+  gateway: citadel               # none | citadel
+  workiq: skip                   # auto (default) | skip
 ```
+
+The optional fields are passed to `threadlight-design` as provided answers
+(source `provided` in SPEC § 13); they are never asked again.
 
 ### Kratos-export entry path (start from an exported bundle)
 
@@ -641,6 +666,12 @@ decides, the table only limits where it looks.
 
 After Invoke completes (or after early termination), `threadlight-auto` emits a one-shot summary:
 
+When a chat workspace was generated, the summary gives its URL (`https://` +
+`azd env get-value WORKSPACE_FQDN`) and points to DEPLOY.md *How to demo it*;
+otherwise it names the declared channel. It always repeats the SPEC § 13
+Customer context report: Work IQ status, facts taken from Work IQ, questions
+asked and defaults applied.
+
 For a validated pilot, include the optional runtime-comparison offer above if it
 has not already been addressed in Local Test. State whether it was not run,
 blocked, or evaluated; never imply that smoke success approved a cheaper model.
@@ -655,6 +686,11 @@ Subscription: MCAPS-Subscription-Acme-1 (<sub-guid>)
 RG:           rg-contoso-claim-triage-dev-westus3
 Agent:        contoso-claim-triage-agent v1 (status: active)
 Endpoint:     https://aif-xxx.services.ai.azure.com/api/projects/proj-xxx
+Demo:         https://<WORKSPACE_FQDN>/  (DEPLOY.md "How to demo it": allow-list, warm-up, question, sources)
+
+Customer context (SPEC § 13):
+  Work IQ: used, 4 facts confirmed (2 document, 1 meeting, 1 mail)
+  asked: 2 questions   defaulted: channel, network, data, model path
 
 Stage wallclock:
   Stage 0 preflight       0m 32s

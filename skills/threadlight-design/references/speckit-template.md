@@ -407,6 +407,16 @@ Where humans are involved — approvals, escalations, input requests, feedback l
 > drives Adaptive Card generation and bot UX. The linked BR-XXX list drives
 > the audit trail wiring.
 
+> **Demo default channel.** When this section would name no channel and the
+> pilot is a demo sandbox (§ 11f `deployment_target: demo-sandbox`, or
+> Fast-PoC), `threadlight-design` adds one interaction with
+> `- **Channel**: web chat page (declared default for deployment_target: demo-sandbox; change it here)`.
+> It is a declared default: replace it with a voice, Teams/Microsoft 365,
+> email or API-only channel, or set § 8b `Workspace shape: none`, and
+> `threadlight-deploy` generates no workspace. When § 11f says
+> `demo-sandbox` and this section names no channel, generate-only applies the
+> same default.
+
 ---
 
 ## 8b. Human Interaction (Workspace UX)
@@ -1079,7 +1089,9 @@ agent_topology:
 > defaults, no operator prompt. When absent, Phase 1.5 asks the operator
 > once and writes the answers to `specs/deployment-posture.md`.
 > Pre-populated by `threadlight-design` Step 1.5 (Full mode); left empty
-> by Fast-PoC.
+> by Fast-PoC. For a demo sandbox, SKILL.md *Demo brief defaults* lists the
+> defaults (web chat, public endpoints, synthetic data, no gateway) and what
+> overrides each one.
 
 ```yaml
 deployment_posture:
@@ -1217,6 +1229,7 @@ token_budget:
 | § 11f.deployment_target        | [e.g. customer-pilot]                | provided              | no            | no               |
 | § 11f.overrides.networking     | [e.g. public]                        | defaulted-after-skip  | yes           | yes              |
 | § 11f.demo_access_path         | [e.g. bastion; only with private-required + demo] | provided | no     | no               |
+| § 8.channel                    | [e.g. web chat page, declared demo default] | defaulted-after-skip | yes | no          |
 
 > **Private profile + demo.** When `networking: private-required` and the
 > pilot is shown in a demo, the operator's laptop reaches nothing in the VNet.
@@ -1245,6 +1258,37 @@ token_budget:
 > `success_event` and every `baseline`/`maturity_policy`/`accounting`
 > threshold explicitly, or to explicitly defer them here** — never to
 > arbitrarily derive a number or event name just to avoid this row.
+
+### Customer context report
+
+> Written by `threadlight-design` Step 1a on every run: where the facts in
+> this SPEC came from. Paraphrased business facts only: no confidential
+> content, personal data or secrets.
+
+```yaml
+customer_context:
+  workiq: auto | skip          # skip = expert opt-out (or "skip Work IQ" in the brief)
+  status: used | skipped-by-request | unavailable | consent-needed | not-applicable
+  status_note: ""              # e.g. "workiq server not configured", "admin consent required"
+```
+
+**From Work IQ** (confirmed by the SE unless marked otherwise)
+
+| Finding (paraphrased) | Source type | Confirmed | SPEC section |
+|---|---|---|---|
+| [e.g. 5 HR policies in scope: leave, travel, expenses, remote work, conduct] | document | yes | § 7 |
+
+**Asked** (only questions whose answer changes what gets built)
+
+| Question | Answer |
+|---|---|
+| [e.g. Should the assistant answer in Italian and English?] | [answer] |
+
+**Defaulted** (each one can be changed in the section named)
+
+| Choice | Default | Change it in |
+|---|---|---|
+| [e.g. Channel] | [web chat page, declared demo default] | § 8 / § 8b |
 
 ### Assumptions
 - [Assumption 1 — something taken as given]
