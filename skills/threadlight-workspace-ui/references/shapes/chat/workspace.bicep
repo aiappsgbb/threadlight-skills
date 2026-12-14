@@ -20,6 +20,8 @@ param image string = 'mcr.microsoft.com/k8se/quickstart:latest'
 param allowedCidrs string = ''
 @description('True when the environment is internal (VNet only): no IP restrictions are needed.')
 param internalEnvironment bool = false
+@description('Grant the workspace identity Foundry User on the project here. false: the caller grants it (a reused project in another resource group, where this module cannot deploy a role assignment).')
+param assignProjectRole bool = true
 
 var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 var roleFoundryUser = '53ca6127-db72-4b80-b1b0-d745d6d5456d' // formerly "Azure AI User"
@@ -56,7 +58,7 @@ resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-resource foundryUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource foundryUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (assignProjectRole) {
   scope: project
   name: guid(project.id, identity.id, roleFoundryUser)
   properties: {

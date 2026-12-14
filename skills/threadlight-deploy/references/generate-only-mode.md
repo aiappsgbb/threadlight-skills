@@ -90,6 +90,40 @@ Ownership is explicit, so the deploy step never discards design code:
   `pilot/infra-private`, the private hooks and `scripts/private/vnet_run.py`.
   Design files, the agent runtime, the MCP server and the evals stay
   byte-identical. See [`private-profile.md`](private-profile.md).
+- **Reuse what exists** (v6 item 5, Fast-PoC profile). `--existing-project
+  <resource id>` with `--existing-model-deployment <name>`, and
+  `--existing-search <resource id>`, or the same values in SPEC § 11f
+  (`existing_foundry_project`, `existing_model_deployment`,
+  `existing_search_service`; a flag wins, `none` turns one off). The generated
+  `infra/main.bicep` references them with `existing` and adds only role
+  assignments on them, from `pilot/infra-reuse/` modules deployed in their
+  resource group: Foundry User for the deployer (project and account; `azd env
+  set THREADLIGHT_REUSE_DEPLOYER_ROLES false` when it already holds it, because
+  a second assignment of the same role under another name fails with
+  RoleAssignmentExists) and for the chat workspace identity; Search Index Data
+  Reader for the project identity and the two Search roles
+  `scripts/foundry_iq_setup.py` needs for the deployer. No account, project,
+  model deployment, guardrail policy or search service is created or changed:
+  the reused deployment keeps its capacity, version and guardrail. The new ACR,
+  MCP server, App Insights and workspace are created as before, so the first
+  `azd up` skips the account, project and the serialised model deployments.
+  `azd down` deletes only `AZURE_RESOURCE_GROUP` (it lists that resource
+  group's resources and deletes the group); `hooks/reuse-guard.sh` runs before
+  `azd provision` and `azd down` and stops both when that resource group holds a
+  reused resource. The hosted agent, the App Insights connection and the role
+  assignments stay on the reused project after `azd down`. A project needs its
+  deployment: generate-only never creates or changes a model deployment in an
+  account it did not create. Each value is an azd parameter
+  (`THREADLIGHT_EXISTING_PROJECT_ID`, `THREADLIGHT_EXISTING_MODEL_DEPLOYMENT`,
+  `THREADLIGHT_EXISTING_MODEL_WIRE_API`, `THREADLIGHT_EXISTING_SEARCH_ID`).
+  The offline self-check's secret scan allows only the subscription id of
+  these declared resources. Without reuse inputs the pilot infra is
+  byte-identical to before. **Refused**
+  with `--profile private` (exit 2): hosted-agent network injection must be set
+  when a Foundry account is first created and can't be added afterwards
+  ([Learn, Limitations](https://learn.microsoft.com/azure/foundry/agents/how-to/virtual-networks)),
+  and the private profile creates its data services with private endpoints in
+  its own VNet; also refused for `agent_type: harness`. Not proven live yet.
 - **`--force`** only rewrites files generate-only owns. Exit 5 still refuses to
   overwrite earlier generate-only output; the design `server.py` is never in
   that list.

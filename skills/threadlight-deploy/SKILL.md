@@ -13,7 +13,7 @@ description: >-
   threadlight-mcp-aca); non-Threadlight GHCP runtime (see references/hosted-agent/ghcp); azd tenant
   isolation (use threadlight-tenant-isolation).
 metadata:
-  version: "1.12.0"
+  version: "1.13.0"
 ---
 
 # Foundry Hosted Agent Deploy
@@ -305,7 +305,7 @@ because that command needs a login and writes nothing without one. It never
 calls az, azd or docker, and creates no Azure resources.
 
 ```bash
-python3 skills/threadlight-deploy/scripts/generate_only.py --project <workspace> [--force]
+python3 skills/threadlight-deploy/scripts/generate_only.py --project <workspace> [--force] [--existing-project <id> --existing-model-deployment <name>] [--existing-search <id>]
 python3 skills/threadlight-deploy/scripts/generate_only.py --project <workspace> --force --profile private [--model-gateway apim]
 python3 skills/threadlight-deploy/scripts/generate_only_selfcheck.py \
   --project <workspace> --report <workspace>/tests/generate-only-selfcheck.json
@@ -323,7 +323,7 @@ capacity, pilot RBAC and telemetry, recommend-only, governed-write
 (`"action_mode": "governed-write"`: the one bound write is routed to the governed
 gateway, never served by the mock MCP server), selected governance, evals,
 deploy evidence, Foundry package gate exit 3) and the offline self-check.
-Private network (same pilot): [`references/private-profile.md`](references/private-profile.md). Conditional outputs: `scripts/foundry_iq_setup.py` only when SPEC § 11c selects `foundry-iq-index` (KB owner: the official `foundry-iq` skill), the `threadlight-workspace-ui` `chat` workspace only for a SPEC § 8 web channel, or as the declared default when SPEC § 11f sets `deployment_target: demo-sandbox` and § 8 declares no channel (a declared voice, Teams, email or API-only channel, or § 8b `Workspace shape: none`: none). With a workspace, DEPLOY.md ends with *How to demo it*: the allow-list for the laptop IP, the warm-up, the URL (`WORKSPACE_FQDN`), one example question and what to show (answer and sources).
+Private network (same pilot): [`references/private-profile.md`](references/private-profile.md). Conditional outputs: `scripts/foundry_iq_setup.py` only when SPEC § 11c selects `foundry-iq-index` (KB owner: the official `foundry-iq` skill), the `threadlight-workspace-ui` `chat` workspace only for a SPEC § 8 web channel, or as the declared default when SPEC § 11f sets `deployment_target: demo-sandbox` and § 8 declares no channel (a declared voice, Teams, email or API-only channel, or § 8b `Workspace shape: none`: none). With a workspace, DEPLOY.md ends with *How to demo it*: the allow-list for the laptop IP, the warm-up, the URL (`WORKSPACE_FQDN`), one example question and what to show (answer and sources). Reuse (`--existing-project` + `--existing-model-deployment`, `--existing-search`; default SPEC § 11f `existing_*`, `none` turns it off; Fast-PoC only, refused for `--profile private`): the Bicep references the existing resources and adds only role assignments ([generate-only mode](references/generate-only-mode.md)).
 
 Deployment is then the user's job, run with their own credentials:
 `azd auth login`, `azd up`, `python evals/run_evals.py`. After that, run the

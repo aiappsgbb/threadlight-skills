@@ -153,6 +153,8 @@ def resolve_inputs(workspace: Path, *, region=None, model=None, subscription=Non
         "subscription": subscription or azd.get("AZURE_SUBSCRIPTION_ID") or None,
         "tenant": azd.get("AZURE_TENANT_ID") or None,
         "resource_group": azd.get("AZURE_RESOURCE_GROUP") or None,
+        # Reuse (generate_only --existing-model-deployment): no model deployment is created.
+        "existing_model_deployment": _parameter(workspace, "existingModelDeployment", azd),
     }
 
 
@@ -212,6 +214,9 @@ def _signed_in(probe: str, context: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def probe_model_quota(run: Runner, inputs: dict[str, Any], context: dict[str, Any], **_) -> list[dict[str, Any]]:
+    if inputs.get("existing_model_deployment"):
+        return [_result("model_quota", "pass", f"reuses the existing model deployment "
+                        f"{inputs['existing_model_deployment']}: no new model quota needed")]
     region, model, sku = inputs.get("region"), inputs.get("model"), inputs.get("sku")
     if not region or not model:
         return [_result("model_quota", "not-checked", "region or model not known yet",

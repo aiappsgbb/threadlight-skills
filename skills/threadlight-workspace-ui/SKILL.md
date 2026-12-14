@@ -13,7 +13,7 @@ description: >
   Teams Adaptive Cards (use threadlight-hitl-patterns), real-time chat UI,
   framework-specific scaffolds (we ship pattern, not framework).
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # Threadlight Workspace UI
