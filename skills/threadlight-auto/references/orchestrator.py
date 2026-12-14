@@ -14,14 +14,20 @@ The orchestrator:
   4. With `--dry-run`, ONLY reports the decision tree (no side effects)
   5. With `--commit`, also writes the next-action JSON to
      `.threadlight/auto-next.json` for the agent to consume
+  6. With `--run`, runs the executable preflight (`preflight.py`) while nothing
+     is deployed, then hands the first runnable stage to the agent through
+     `.threadlight/auto-next.json` and prints one STATUS line; the agent runs
+     that skill and calls `--run` again until done
 
 Usage (from a workspace root):
   python3 .github/skills/threadlight-auto/references/orchestrator.py [--dry-run]
   python3 .github/skills/threadlight-auto/references/orchestrator.py --state-file <path>
+  python3 .github/skills/threadlight-auto/references/orchestrator.py --run [--region R]
 
 Exit codes:
-  0 — decision tree printed; agent should proceed
-  1 — HARD STOP detected; agent must abort
+  0 — decision tree printed; agent should proceed (with --run: done)
+  1 — HARD STOP detected; agent must abort (with --run: blocked, fix printed)
+  3 — with --run only: waiting on the agent to run the handed-off stage
 
 Reference: skills/threadlight-auto/SKILL.md § Stage-to-skill mapping +
 § Smart-recovery table.
@@ -2067,6 +2073,9 @@ def execute(workspace: Path, worker, state_path: Path | None = None) -> dict[str
         if stage == "deploy" and governed and not record_deploy_started(workspace):
             return {"status": "blocked", "stage": stage, "executed": executed}
         code = worker(stage)
+        if code == HANDOFF:
+            # The coding agent runs the stage's skill; the next `--run` revalidates its evidence.
+            return {"status": "waiting", "stage": stage, "executed": executed}
         executed.append(stage)
         if code != 0:
             if stage == "deploy" and governed:
@@ -2097,6 +2106,172 @@ def execute(workspace: Path, worker, state_path: Path | None = None) -> dict[str
             probe = {**STAGE_PROBES, **GOVERNANCE_PROBES}[stage]
             if probe(workspace, {}).decision != "skip":
                 return {"status": "blocked", "stage": stage, "executed": executed}
+
+
+# -----------------------------------------------------------------------------
+# --run: one command that runs to the end
+# -----------------------------------------------------------------------------
+#
+# Stages are skills the coding agent runs, not scripts. `--run` drives execute()
+# with a handoff worker: it writes auto-next.json for the first runnable stage
+# and returns; the agent runs that skill and calls `--run` again. Every call
+# replans from the artifacts on disk, so a dropped session resumes where it
+# stopped and a completed deployment is never provisioned again.
+
+HANDOFF = "handoff"
+EXIT_WAITING = 3
+MAX_HANDOFFS = 3
+PREFLIGHT_CACHE_SECONDS = 60 * 60
+
+STAGE_HANDOFFS = {
+    "preflight": {"skill": "threadlight-auto", "do": "finish Stage 0 (tenant + subscription assertion, "
+                  "runtime-policy readability, official companion skills) and write .threadlight/preflight-passed.json"},
+    "design": {"skill": "threadlight-design", "do": "design from the brief (Step 1a Work IQ, Demo brief defaults); "
+               "writes specs/SPEC.md and specs/manifest.json"},
+    "govern": {"skill": "threadlight-govern", "do": "run with --emit; writes specs/governance-manifest.json"},
+    "governed_actions_gate": {"skill": GOVERNED_ACTIONS_HANDOFF["pre_deploy"].split()[1],
+                              "do": GOVERNED_ACTIONS_HANDOFF["pre_deploy"],  # the approved wording only
+                              "complete_stage": "governed_actions_gate"},
+    "presenter_package": {"skill": "threadlight-deploy", "do": "record the exact native package evidence "
+                          "(docs/presenter-ready.md)"},
+    "deploy": {"skill": "threadlight-deploy", "do": "generate and run azd up in the existing azd env "
+               "(a resumed run reuses it; never create a second env)", "complete_stage": "deploy"},
+    "governance_probe": {"skill": "threadlight-safe-check", "do": "run the explicit collector with "
+                         ".threadlight/governance-probe.json", "complete_stage": "governance_probe"},
+    "safe_check": {"skill": "threadlight-safe-check", "do": "phase=post-deploy; writes tests/postdeploy-manifest.json"},
+    "cost_projection": {"skill": "threadlight-consumption-iq", "do": "scripts/consumption_iq.py run --all; "
+                        "writes specs/cost-manifest.json"},
+    "invoke": {"skill": "threadlight-auto", "do": "Invoke stage: azd ai agent invoke the SPEC demo scenarios"},
+    "agentops": {"skill": "threadlight-agentops", "do": "emit specs/agentops-manifest.json from existing artifacts"},
+    "evals": {"skill": "threadlight-evals", "do": "scripts/evals_check.py and one Foundry eval run with a custom "
+              "rubric; writes specs/evals-manifest.json"},
+    "redteam": {"skill": "threadlight-redteam", "do": "scripts/redteam_check.py; writes specs/redteam-manifest.json"},
+    "presenter_ready": {"skill": "threadlight-auto", "do": "the process owner supplies the presenter check "
+                        "(docs/presenter-ready.md); never auto-generated"},
+}
+
+
+def handoff_for(stage: str, governed: bool = False) -> dict[str, Any]:
+    entry = dict(STAGE_HANDOFFS[stage])
+    complete = entry.pop("complete_stage", None)
+    if stage == "deploy" and not governed:
+        complete = None
+    entry["complete_with"] = f"orchestrator.py --complete-stage {complete} --run" if complete else None
+    return entry
+
+
+def _preflight_module():
+    name = "threadlight_auto_preflight"
+    if name not in sys.modules:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(name, str(Path(__file__).with_name("preflight.py")))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def demo_url(workspace: Path) -> str | None:
+    fqdn = _preflight_module().azd_env(workspace).get("WORKSPACE_FQDN", "").strip()
+    if not fqdn:
+        return None
+    url = f"https://{fqdn}/"
+    if (workspace / "scripts" / "private").is_dir():
+        url += " (private network: open it from the VNet, see DEPLOY.md)"
+    return url
+
+
+def _preflight(workspace: Path, options: dict[str, Any]) -> dict[str, Any]:
+    """Run the executable preflight, reusing a passing report for the same inputs within the hour."""
+    pf = _preflight_module()
+    saved = _parse_json_object(workspace / pf.REPORT_PATH)
+    if saved and saved.get("status") == "pass":
+        checked = _parse_iso(str(saved.get("checked_at", "")))
+        age = (datetime.now(timezone.utc) - checked).total_seconds() if checked else None
+        if age is not None and 0 <= age < PREFLIGHT_CACHE_SECONDS and saved.get("inputs") == pf.fingerprint(workspace, **options):
+            return {**saved, "reused": True}
+    report = pf.run_preflight(workspace, **options)
+    pf.write_report(workspace, report)
+    return report
+
+
+def run_to_end(workspace: Path, state_path: Path | None, *, preflight_options: dict[str, Any] | None = None,
+               skip_preflight: bool = False, retry_stage: str | None = None, command: str = "orchestrator.py --run") -> dict[str, Any]:
+    next_path = workspace / DEFAULT_NEXT_PATH
+    previous = (_parse_json_object(next_path) or {}).get("run") or {}
+    report = decide(workspace, state_path)
+    governed = "governance_probe" in report["stages"]
+    run: dict[str, Any] = {"preflight": None}
+
+    deploy_pending = any(d["stage"] == "deploy" and d["decision"] != "skip" for d in report["decisions"])
+    if skip_preflight:
+        run["preflight"] = "skipped (--skip-preflight)"
+    elif deploy_pending:
+        probes = _preflight(workspace, preflight_options or {})
+        run["preflight"] = probes["status"] + (" (reused)" if probes.get("reused") else "")
+        run["preflight_lines"] = _preflight_module().format_lines(probes)
+        if probes["status"] == "blocked":
+            fixes = [r["fix"] for r in probes["results"] if r["blocking"]]
+            more = f" (+{len(fixes) - 1} more fixes above)" if len(fixes) > 1 else ""
+            run.update(status="blocked", stage="preflight", executed=[], next_step=fixes[0] + more)
+            return _finish(workspace, report, run)
+    else:
+        run["preflight"] = "not needed (deployment exists)"
+
+    state = {"stage": None, "count": 0, "stalled": False}
+
+    def worker(stage: str):
+        same = previous.get("stage") == stage and retry_stage != stage
+        count = (int(previous.get("handoff_count") or 0) if same else 0) + 1
+        state.update(stage=stage, count=min(count, MAX_HANDOFFS))
+        if count > MAX_HANDOFFS:
+            state["stalled"] = True
+            return 1
+        return HANDOFF
+
+    outcome = execute(workspace, worker, state_path)
+    final = decide(workspace, state_path)
+    stage = outcome.get("stage")
+    run.update(stage=stage, executed=outcome["executed"])
+    if outcome["status"] == "complete":
+        run.update(status="done", next_step=None)
+    elif outcome["status"] == "waiting":
+        handoff = handoff_for(stage, governed)
+        then = (handoff["complete_with"] + " after it succeeds") if handoff["complete_with"] else "call --run again"
+        run.update(status="waiting", handoff_count=state["count"], **handoff, then=command,
+                   next_step=f"{handoff['skill']}: {handoff['do']}; then {then}")
+    elif outcome["status"] == "incomplete":
+        run.update(status="blocked", next_step="record the missing Foundry package evidence: "
+                   + "; ".join(outcome.get("missing", [])))
+    else:
+        reason = next((d["reason"] for d in final["decisions"] + report["decisions"]
+                       if d["stage"] == stage and d["decision"] != "skip"), None)
+        if state["stalled"] and state["stage"] == stage:
+            run["handoff_count"] = MAX_HANDOFFS
+            reason = (f"handed off {MAX_HANDOFFS} times and its evidence still does not pass ({reason}); "
+                      f"fix it, then call --run --retry-stage {stage}")
+        run.update(status="blocked", next_step=reason or f"see {DEFAULT_NEXT_PATH}")
+    return _finish(workspace, final, run)
+
+
+def status_line(run: dict[str, Any]) -> str:
+    head = {"done": "done", "waiting": f"waiting on {run['stage']}", "blocked": f"blocked at {run['stage']}"}[run["status"]]
+    parts = [f"STATUS: {head}"]
+    if run.get("next_step"):
+        parts.append(f"next step: {run['next_step']}")
+    if run.get("demo"):
+        parts.append(f"demo: {run['demo']}")
+    return " | ".join(parts)
+
+
+def _finish(workspace: Path, report: dict[str, Any], run: dict[str, Any]) -> dict[str, Any]:
+    run["demo"] = demo_url(workspace)
+    run["line"] = status_line(run)
+    run["updated_at"] = datetime.now(timezone.utc).isoformat()
+    next_path = workspace / DEFAULT_NEXT_PATH
+    next_path.parent.mkdir(parents=True, exist_ok=True)
+    next_path.write_text(json.dumps({**report, "run": run}, indent=2) + "\n", encoding="utf-8")
+    return run
 
 
 def _print_human(report: dict[str, Any]) -> None:
@@ -2149,7 +2324,19 @@ def main(argv: list[str] | None = None) -> int:
     stage_action.add_argument("--complete-stage", choices=["deploy", "governed_actions_gate", "governance_probe"],
                               help="Record deployment success or validate a mandatory gate artifact")
     p.add_argument("--output", choices=["human", "json"], default="human", help="Output format")
+    p.add_argument("--run", action="store_true",
+                   help="Drive the pipeline: preflight, then hand the first runnable stage to the agent "
+                        "(auto-next.json) and print one STATUS line; call again until STATUS: done")
+    p.add_argument("--skip-preflight", action="store_true", help="With --run: skip every preflight probe")
+    p.add_argument("--retry-stage", metavar="STAGE",
+                   help="With --run: hand a stalled stage to the agent again after fixing it")
+    _preflight_module().add_arguments(p)
     args = p.parse_args(argv)
+    if args.run and args.dry_run:
+        p.error("--run cannot be combined with --dry-run")
+    if not args.run and (args.skip_preflight or args.retry_stage or args.skip_probe
+                         or args.region or args.model or args.subscription):
+        p.error("--skip-preflight, --retry-stage, --skip-probe, --region, --model and --subscription need --run")
 
     workspace = Path(args.workspace).resolve()
     if not workspace.is_dir():
@@ -2174,6 +2361,27 @@ def main(argv: list[str] | None = None) -> int:
         if not complete:
             print(json.dumps({"status": "blocked", "stage": args.complete_stage}))
             return 1
+    if args.run:
+        options = {"region": args.region, "model": args.model, "subscription": args.subscription,
+                   "skip": set(args.skip_probe)}
+        command = f"python3 {Path(__file__).resolve()} --workspace {workspace} --run"
+        if args.state_file != DEFAULT_STATE_PATH:
+            command += f" --state-file {args.state_file}"
+        for flag in ("region", "model", "subscription"):
+            if getattr(args, flag):
+                command += f" --{flag} {getattr(args, flag)}"
+        command += "".join(f" --skip-probe {probe}" for probe in args.skip_probe)
+        command += " --skip-preflight" if args.skip_preflight else ""
+        run = run_to_end(workspace, state_path, preflight_options=options, skip_preflight=args.skip_preflight,
+                         retry_stage=args.retry_stage, command=command)
+        if args.output == "json":
+            print(json.dumps(run, indent=2))
+            print(run["line"], file=sys.stderr)
+        else:
+            for line in run.get("preflight_lines", []):
+                print(line)
+            print(run["line"])
+        return {"done": 0, "waiting": EXIT_WAITING}.get(run["status"], 1)
     report = decide(workspace, state_path)
 
     if args.output == "json":

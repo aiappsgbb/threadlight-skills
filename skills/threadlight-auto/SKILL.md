@@ -6,17 +6,17 @@ description: >
   threadlight-design → (optional) threadlight-local-test → threadlight-deploy
   → threadlight-safe-check → live invoke → (optional)
   threadlight-production-ready. Never reports done without the full Foundry
-  package (see body); otherwise INCOMPLETE. Auto-continues at every gate;
-  HARD STOPS on tenant assertion failure or quota exhaustion. Resumes from
-  `.threadlight/auto-state.json`. Smart-recovers from quota, RBAC race, and
-  ImagePull deploy failures. Cost projection runs; reconciled Azure
-  cost actuals are an opt-in, advisory subphase. Wraps existing threadlight-* skills.
+  package (see body); otherwise INCOMPLETE. `orchestrator.py --run` runs a
+  preflight (CLIs, sign-in, quota, capacity, roles, PyPI), then loops to the
+  demo link and resumes after a dropped session without redeploying. HARD
+  STOPS on tenant assertion failure or quota exhaustion. Smart-recovers from
+  quota, RBAC race, and ImagePull failures. Cost actuals are opt-in.
   USE FOR: full-auto pilot drive, one-prompt threadlight, resume failed deploy,
   demo-in-one-session, threadlight orchestrator, start from Kratos export.
   DO NOT USE FOR: per-stage control (use threadlight-design / -deploy /
   -safe-check directly), production CI/CD, Foundry autopilot (use threadlight-deploy).
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # `threadlight-auto` — Full-auto Threadlight driver
@@ -167,7 +167,7 @@ omitting business actions or switching frameworks. Selected bindings require:
 |---|---|
 | `govern` | Run `threadlight-govern` with `--emit`; validate the current inventory at `specs/governance-manifest.json`. Offline inventory is not live proof. |
 | `governed_actions_gate` | Run `threadlight-governed-actions --phase pre-deploy`. Then run `orchestrator.py --workspace <pilot> --complete-stage governed_actions_gate`. This independently validates the complete `governance-ledger/v2` contract and checkpoints exact input hashes; failure blocks deploy. |
-| `deploy` | Immediately before each actual attempt, run `orchestrator.py --workspace <pilot> --start-stage deploy`. Only after that worker succeeds, run `orchestrator.py --workspace <pilot> --complete-stage deploy`. Failed/interrupted attempts must not be marked complete; retries start a new attempt. |
+| `deploy` | Immediately before each actual attempt, run `orchestrator.py --workspace <pilot> --start-stage deploy` (under `--run`, the handoff has already recorded it). Only after that worker succeeds, run `orchestrator.py --workspace <pilot> --complete-stage deploy`. Failed/interrupted attempts must not be marked complete; retries start a new attempt. |
 | `governance_probe` | After deploy, use `threadlight-safe-check`'s explicit collector with `.threadlight/governance-probe.json`. It writes `.threadlight/governance-live.json`. Run `orchestrator.py --workspace <pilot> --complete-stage governance_probe` to validate and publish its unchanged nested manifest to `specs/governance-manifest.json`; shared validation must pass before any subsequent stage. |
 
 Run the planner before **each** stage and execute only the first runnable stage.
@@ -418,6 +418,26 @@ next to the existing use-case skills.
    validity, but Foundation creation, editing, or removal invalidates it
    immediately.
 
+**Executable probes, before anything is created.** `references/preflight.py`
+(run by `--run` while the deployment does not exist yet, or on its own with
+`python3 references/preflight.py --workspace <pilot> --region <region>`) is
+read-only and prints one fix line per gap; any blocking gap stops `--run`:
+
+| Probe | Checks | Fix line, for example |
+|---|---|---|
+| `cli` | the tool versions of item 2 and the `azure.ai.agents` azd extension | `az upgrade`, `azd extension install azure.ai.agents` |
+| `signin` | `az account show`, `azd auth login --check-status`, the expected subscription (`--subscription` or azd env) | `az login --tenant <id>`, `az account set --subscription <id>` |
+| `model_quota` | free quota for the model and SKU in the region (`az cognitiveservices usage list`) against `AZURE_AI_MODEL_CAPACITY` | another region within the [region fallback policy](#region-fallback-policy), or a lower capacity |
+| `aca_capacity` | the region offers Container Apps and no earlier deployment in the resource group failed with `ManagedEnvironmentCapacityHeavyUsageError` (F-24), for every profile; `THREADLIGHT_ACA_CAPACITY_PROBE=off` skips it (`create` stays in the private profile's preprovision hook) | `--region <region>`, or `azd env set ACA_LOCATION <region>` where the template supports it |
+| `roles` | Owner, or Contributor plus User Access Administrator (or Role Based Access Control Administrator), on the subscription | the `az role assignment create` an Owner runs |
+| `packages` | the configured pip index (`PIP_INDEX_URL`, `UV_DEFAULT_INDEX`, `UV_INDEX_URL`, pip config, else public PyPI) answers | when public PyPI fails, `export PIP_INDEX_URL=… UV_DEFAULT_INDEX=…` with the proxy in `THREADLIGHT_PYPI_PROXY` (checked, never used as a default) |
+| `docker` | only when `azure.yaml` builds an image locally; the default `remoteBuild: true` needs no Docker | start Docker, or set `remoteBuild: true` |
+
+A region or model not known yet is reported as `?` (not checked), not as a gap.
+Results go to `.threadlight/preflight-probes.json`; a passing report is reused for
+an hour while its inputs (region, model, subscription, skips, probe variables)
+are unchanged.
+
 > **🛑 HARD STOP #1 — Tenant assertion failure.** If tenant verification fails (wrong
 > tenant or wrong subscription active), `threadlight-auto` STOPS IMMEDIATELY. No
 > auto-recovery. Money is about to be spent in the wrong place — operator must
@@ -430,6 +450,49 @@ next to the existing use-case skills.
 > validation begins after Design creates the foundation, Kratos-export mode
 > preserves its supplied runtime, and Deploy remains the final policy gate.
 > Canonical default tuple: `microsoft-copilot-sdk` + `agent` + `invocations` (`policy_route: default-agent`).
+
+## Run to the end — `orchestrator.py --run`
+
+One command drives design → deploy → check → demo link. Stages are skills you
+run, so `--run` hands you one stage at a time and you **keep calling it until it
+says `STATUS: done` or `blocked at`**:
+
+```
+python3 <threadlight-skills>/skills/threadlight-auto/references/orchestrator.py \
+  --workspace <pilot> --run --region <region>
+```
+
+Every call prints exactly one status line (the preflight lines come first when
+probes ran) and writes the plan plus a `run` block to
+`.threadlight/auto-next.json`:
+
+| Status line | Exit | What you do |
+|---|---|---|
+| `STATUS: waiting on <stage> \| next step: <skill>: <what> ; then …` | 3 | Run that skill (`run.skill`, `run.do`). When `run.complete_with` is set (governed `deploy`, `governed_actions_gate`, `governance_probe`), run it after the skill succeeds, for example `orchestrator.py --complete-stage deploy --run`. Then call `--run` again (`run.then` is the exact command). |
+| `STATUS: blocked at <stage> \| next step: <fix>` | 1 | Show the fix line to the SE, apply it, call `--run` again. A preflight gap prints one `✗ <probe>: … → fix: …` line per gap. |
+| `STATUS: done \| demo: https://<WORKSPACE_FQDN>/` | 0 | Give the closing report below. |
+
+`| demo: <url>` is appended to every status line as soon as the azd env has
+`WORKSPACE_FQDN`, so the SE can open the chat while checks still run.
+
+- **Resume.** A dropped session needs nothing special: call `--run` again. Each
+  call replans from the artifacts on disk (`.threadlight/auto-state.json`, the
+  preflight marker, SPEC hashes, azd env, manifests). A deployment whose azd env
+  has `AGENT_FQDN` is skipped, so nothing is provisioned again; the preflight
+  probes are not re-run once the deployment exists. An interrupted deploy is
+  retried with `azd up` in the **same** azd env. With selected governance
+  bindings, `--run` records the attempt start itself (do not also call
+  `--start-stage deploy`), and an interrupted attempt is retried as the gates
+  require.
+- **No progress.** When the same stage has been handed off
+  `MAX_HANDOFFS` (3) times and its evidence still does not pass, the status is
+  `blocked at <stage>` with the reason; fix it and call
+  `--run --retry-stage <stage>`.
+- **Expert path kept.** `--dry-run`, `--commit`, `--start-stage` /
+  `--complete-stage` and calling single skills directly work as before.
+  `--skip-preflight` skips every probe and `--skip-probe <name>` (repeatable)
+  one of them; `--region`, `--model` and `--subscription` override what the
+  preflight reads from the azd env and `infra/main.parameters.json`.
 
 ## Resumption — read `.threadlight/auto-state.json` first
 
@@ -732,7 +795,8 @@ Next steps:
 
 ## References
 
-- `references/orchestrator.py` — Python state machine (`--dry-run` for the decision tree, `--state-file <path>` to override default)
+- `references/orchestrator.py` — Python state machine (`--run` to drive the pipeline to the end, `--dry-run` for the decision tree, `--state-file <path>` to override default)
+- `references/preflight.py` — executable Stage 0 probes with one fix line per gap (`--skip-probe <name>`)
 - `references/state-schema.md` — `.threadlight/auto-state.json` shape
 - `references/scenarios/auto-claim-triage.md` — canned template (3-tool insurance triage)
 - `references/scenarios/credit-memo.md` — canned template (multi-business-SKILL credit memo)
