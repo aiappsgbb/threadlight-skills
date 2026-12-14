@@ -2206,6 +2206,8 @@ def run_to_end(workspace: Path, state_path: Path | None, *, preflight_options: d
     deploy_pending = any(d["stage"] == "deploy" and d["decision"] != "skip" for d in report["decisions"])
     if skip_preflight:
         run["preflight"] = "skipped (--skip-preflight)"
+    elif report["next_action"]["type"] == "hard_stop":
+        run["preflight"] = "not run (hard stop first)"
     elif deploy_pending:
         probes = _preflight(workspace, preflight_options or {})
         run["preflight"] = probes["status"] + (" (reused)" if probes.get("reused") else "")

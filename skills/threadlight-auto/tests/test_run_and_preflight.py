@@ -56,6 +56,13 @@ def reachable(url):
     return 200
 
 
+@pytest.fixture(autouse=True)
+def no_real_tools(monkeypatch):
+    """No test may reach the host's az/azd/docker or the network."""
+    monkeypatch.setattr(pf, "default_runner", lambda cmd: pytest.fail("real command: " + " ".join(cmd)))
+    monkeypatch.setattr(pf, "default_fetch", lambda url: pytest.fail("real fetch: " + url))
+
+
 def preflight(tmp_path, runner=None, fetch=reachable, env=None, **kwargs):
     kwargs.setdefault("region", "westus3")
     kwargs.setdefault("model", "gpt-6-luna")
