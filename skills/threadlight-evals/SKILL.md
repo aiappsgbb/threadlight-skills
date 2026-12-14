@@ -16,7 +16,7 @@ description: >-
   batch or continuous eval, evaluator or dataset authoring outside a
   Threadlight pilot — use microsoft-foundry.
 metadata:
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # Threadlight Evals — run continuous evals, then prove they ran
@@ -266,7 +266,10 @@ schedule is a hard fail.
 
 `scripts/eval_yaml.py split` + `scaffold` writes `evals/azure.eval.yaml` with a
 trajectory-mapped `<agent>-gate` eval on held-out rows and an unmapped
-`<agent>-optimizer-input` eval for `azd ai agent optimize --eval`. Read
+`<agent>-optimizer-input` eval for `azd ai agent optimize --eval`. A tool-using
+gate pairs the rubric with `builtin.tool_call_accuracy` (it takes `tool_calls`;
+`task_adherence` never receives them), and `eval_yaml.py validity` marks a run
+whose judge got empty TOOL_CALLS as INVALID, not failed. Read
 [`references/gate-policy.md`](references/gate-policy.md) for the gate decision
 (two runs, mean, baseline, tolerance), evaluator suitability, the optimizer
 candidate checklist and known `azd ai eval` failures with dates and versions.

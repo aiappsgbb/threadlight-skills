@@ -1,0 +1,29 @@
+{
+  "_source": "Field test 2026-12 (Threadlight Full arm, HR policy brief, synthetic policy library), question Q07. The answer and its three citations are verbatim from evidence/answers.jsonl. The turn's knowledge tool returned clauses 4 and 1 of POL-HR-005 only (the hr_policy_search Foundry IQ result shape: policy_id, title, version, clause, content, document); the answer also cites clause 2, which was never retrieved.",
+  "question": "I got sick during my holiday, do I lose those days?",
+  "tool_name": "hr_policy_search",
+  "tool_result": {
+    "results": [
+      {
+        "policy_id": "POL-HR-005",
+        "title": "Sickness Absence Policy",
+        "version": "1.4",
+        "clause": "4",
+        "content": "Sickness during annual leave: if you fall ill during annual leave and provide a medical certificate, the affected days are converted to sick leave and the leave days are restored.",
+        "document": "sick-leave.md"
+      },
+      {
+        "policy_id": "POL-HR-005",
+        "title": "Sickness Absence Policy",
+        "version": "1.4",
+        "clause": "1",
+        "content": "Notify your line manager before the start of your shift, or by 09:00 for office staff, on the first day of absence.",
+        "document": "sick-leave.md"
+      }
+    ],
+    "backing": "foundry-iq: knowledge base retrieve, REST 2026-10-01"
+  },
+  "answer": "You don\u2019t lose the affected holiday days if you provide a medical certificate: they\u2019re converted to sick leave and restored. Notify your line manager before your shift on the first day of absence, or by 09:00 if you\u2019re office staff; a certificate is required from the third consecutive calendar day of absence.\n\nSources: [POL-HR-005 v1.4 \u00a74] [POL-HR-005 v1.4 \u00a71] [POL-HR-005 v1.4 \u00a72]",
+  "retrieved_citations": ["POL-HR-005 v1.4 \u00a74", "POL-HR-005 v1.4 \u00a71"],
+  "unretrieved_citations": ["POL-HR-005 v1.4 \u00a72"]
+}

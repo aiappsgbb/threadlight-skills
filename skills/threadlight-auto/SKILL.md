@@ -16,7 +16,7 @@ description: >
   DO NOT USE FOR: per-stage control (use threadlight-design / -deploy /
   -safe-check directly), production CI/CD, Foundry autopilot (use threadlight-deploy).
 metadata:
-  version: "1.9.0"
+  version: "1.10.0"
 ---
 
 # `threadlight-auto` — Full-auto Threadlight driver
@@ -586,7 +586,7 @@ Preserve scripts, business HITL and existing Kratos-export ownership.
 | 4 | Safe-check (post-deploy) | `threadlight-safe-check` `phase=post-deploy` | `tests/postdeploy-manifest.json` (`checked_at`, `phase=post-deploy`, `gaps=[]`) + behavioral gates green; `docs/safe-check-post.md` is optional human-readable evidence |
 | 5 | Cost-projection (**new**, advisory) | `threadlight-consumption-iq` (`scripts/consumption_iq.py run --all`) | `docs/cost-projection.md` + `specs/cost-manifest.json`. Exit 4 (load profile incomplete) → sets `cost-projection: needs-wizard` in state, surfaces wizard prompt to operator; does NOT block chain. Exit 3 (pricing unavailable, no fixture) → sets `cost-projection: degraded-no-pricing`, warns, continues. Exit 2 (missing prereq, e.g. no SPEC) → same as other missing-prereq cases. Reconciled actuals are an opt-in subphase of this stage — see [§ Reconciled actuals](#cost-projection-stage--optional-reconciled-actuals-subphase-opt-in). |
 | 6 | Invoke | direct `azd ai agent invoke` ×2 | Both demo scenarios from `specs/SPEC.md § Demo Scenarios` succeed |
-| 7 | Evals — Discover (blocking package gate) | `threadlight-evals` (`scripts/evals_check.py`) | `specs/evals-manifest.json` — offline batch (delegates to `microsoft-foundry`), Foundry Continuous Evaluation wiring on live threads, + A/B champion–challenger gate. Consumed by production-ready pillar 6 (EVAL-001..004). One executed Foundry eval run with a custom rubric is part of the mandatory full Foundry package: without it the run ends INCOMPLETE and blocks completion. Continuous evaluation is optional (Foundry evaluation rules are an extra). Optional extras (A/B gate, judge calibration) may still degrade to `not-verified`. |
+| 7 | Evals — Discover (blocking package gate) | `threadlight-evals` (`scripts/evals_check.py`) | `specs/evals-manifest.json` — offline batch (delegates to `microsoft-foundry`), Foundry Continuous Evaluation wiring on live threads, + A/B champion–challenger gate. Consumed by production-ready pillar 6 (EVAL-001..004). One executed Foundry eval run with a custom rubric is part of the mandatory full Foundry package: without it the run ends INCOMPLETE and blocks completion. Continuous evaluation is optional (Foundry evaluation rules are an extra). Optional extras (A/B gate, judge calibration) may still degrade to `not-verified`. The deploy stage already wrote `evals/azure.eval.yaml` with the held-out gate when the golden set has >= 50 rows (EVAL-107; fewer rows: `specs/deferred-steps.md` says so); a gate run whose judge got empty TOOL_CALLS is INVALID (`eval_yaml.py validity`), not failed. |
 | 8 | Red-team — Discover (advisory) | `threadlight-redteam` (`scripts/redteam_check.py`) | `docs/redteam-report.md` + `specs/redteam-manifest.json` — AI Red Teaming Agent adversarial scan (jailbreak / prompt-injection / exfiltration / harmful-content). Mapped to production-ready pillar 7 (SAFE-101..106). Advisory — never blocks. |
 | before 3 | Govern + mandatory governed-actions gate (when selected) | `threadlight-govern`, `threadlight-governed-actions` | Current binding inventory + strictly validated pre-deploy ledger. Blocks deploy until satisfied. |
 | after 3 | Governance probe (when selected) | `threadlight-safe-check` explicit collector | Current exact binding evidence at `specs/governance-manifest.json`. Blocks all subsequent stages until satisfied; no business-action probing. |
@@ -822,7 +822,7 @@ Auto-recovery events:
   (full log in docs/auto-run.md)
 
 Next steps:
-  - Tear down: azd down -e dev --purge --force
+  - Tear down: python scripts/teardown.py (dry run), then --yes (ordered, purges, verifies); azd down -e dev --purge --force still works
   - Iterate: edit specs/SPEC.md and re-run threadlight-auto (will skip fresh stages)
 ```
 

@@ -1,0 +1,4 @@
+azure-ai-agentserver-responses==2.4.0 \
+    --hash=sha256:4ad178283a6c2247b96d31ffbc61d87c9cce4ed1c69f85fa532c8e175fd78613 \
+    --hash=sha256:7a56c6e58c01295ed869e99cb8008bc36fc1740f91772d2f4802b6bce56ea2da
+    # via -r agent.in

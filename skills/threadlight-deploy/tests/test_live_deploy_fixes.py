@@ -173,9 +173,9 @@ def test_stream_false_returns_only_the_final_answer_text():
         yield session
 
     ns = _container_functions(
-        "_final_answer_response", "_final_answer_session", "SessionResumeError", "_TurnTelemetry",
+        "_final_answer_response", "_final_answer_session", "SessionResumeError", "_TurnTelemetry", "_TurnCitations",
         SessionEventType=types.SimpleNamespace(SESSION_IDLE=_Type.IDLE, SESSION_ERROR=_Type.ERROR),
-        _conversation=conversation, _TRACER=None, _otel_trace=None, time=time,
+        _conversation=conversation, _TRACER=None, _otel_trace=None, time=time, CITATION_CHECK="off",
     )
 
     async def collect():

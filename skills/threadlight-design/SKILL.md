@@ -16,7 +16,7 @@ description: >
   DO NOT USE FOR: running existing skills, executing code, deploying (use threadlight-deploy),
   general Q&A, internal Microsoft tooling automation, generic chatbot prototyping.
 metadata:
-  version: "1.18.0"
+  version: "1.19.0"
 ---
 
 # Threadlight Design
@@ -479,10 +479,14 @@ cover**:
    + Responses**: if the request names the Copilot SDK with the Responses
    protocol, ask the SE. The platform documents both protocol libraries for
    any framework ([hosted agents](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents)),
-   but the Threadlight GHCP template serves Invocations only
-   (`InvocationAgentServerHost`), so the tuple sits in
-   `unsupported_combinations`, not `compatible_combinations`: keep the Copilot
-   SDK on `invocations`, or move to MAF + `responses`. (b) **Citadel model
+   and the Threadlight GHCP template serves `/responses` as an opt-in next to
+   `/invocations`, so the tuple is in `compatible_combinations`, operator-only
+   (`operator_only_combinations`: reached through `explicit-supported-choice`,
+   never by house routing; see `copilot_sdk_responses`; tested offline, not
+   verified live).
+   It is never the default: record `protocol: responses` in
+   `specs/foundation.md` only on the SE's explicit choice (deploy then runs
+   `generate_only.py --protocol responses`), else keep `invocations`. (b) **Citadel model
    path**: if the hub must carry model traffic (SPEC § 11b), the Copilot SDK
    default hits the **Citadel model-path gate** in Step 3; ask early when
    Step 2 already shows a mandatory hub.

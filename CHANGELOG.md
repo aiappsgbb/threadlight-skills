@@ -7,6 +7,56 @@ field.
 
 ## [Unreleased]
 
+### 2.90.0: correctness: Responses opt-in, proven gateway path, checked citations, valid eval judges, verified teardown, held-out gate
+
+- **Why.** v6 items 8 to 13 (field test, December 2026): the Copilot SDK +
+  Responses tuple was `not-implemented`; a mandatory model gateway was never
+  proven (NET-502 only `not-verified`); the Full arm cited a policy clause it
+  never retrieved (Q07); the Agentic Loop SDD eval judge got empty TOOL_CALLS
+  and failed retrieval rows; private resource groups stayed alive until the
+  Foundry accounts were purged; the held-out split (EVAL-107) was never used.
+- **Responses opt-in** (`threadlight-deploy` 1.15.0, `threadlight-design`
+  1.19.0). `THREADLIGHT_AGENT_PROTOCOL=responses` makes the GHCP container
+  compose `InvocationAgentServerHost` + `ResponsesAgentServerHost`
+  (`azure-ai-agentserver-responses` 2.4.0) and serve `/responses` next to
+  `/invocations` on the same Copilot conversation logic; chained turns
+  continue their session. `generate_only.py --protocol responses` (or
+  `protocol: responses` in `specs/foundation.md`) declares both protocols and
+  adds the hashed pin. The tuple moves to `compatible_combinations`
+  (`copilot_sdk_responses`: tested offline, not verified live).
+- **Citation check.** `THREADLIGHT_CITATION_CHECK=drop|mark|off` checks every
+  bracketed document citation against the turn's tool results and removes or
+  marks the ones not retrieved; the turn span records the counts. generate-only
+  sets `drop` for grounded pilots (`--citation-check` overrides).
+- **Gateway proof** (`threadlight-production-ready` 0.19.0). New
+  `scripts/collect_gateway_trace.py` (read-only KQL, run after deploy) writes
+  `evidence/gateway-trace.json`; NET-502 passes on a correlated agent →
+  gateway → model trace and is must-fix when the gateway is mandatory (SPEC
+  § 11b hub with model traffic, or a private-profile model gateway) and the
+  trace is missing or uncorrelated; otherwise not-verified. This supersedes B5
+  for mandatory gateways only.
+- **Eval judges** (`threadlight-evals` 0.6.0). Built-ins get explicit mappings
+  with their documented inputs only (task adherence never maps `tool_calls`;
+  `tool_definitions` come from the dataset). A tool-using gate pairs the rubric
+  with `builtin.tool_call_accuracy`. `eval_yaml.py validity` marks a run INVALID
+  (exit 3) when rows with tool calls reached the judge with empty TOOL_CALLS;
+  `evals_check.py` excludes INVALID runs from the gate mean and reports EVAL-109
+  must-fix. Sanitized Agentic Loop SDD export in
+  `references/fixtures/al-sdd-task-adherence/`.
+- **Teardown.** generate-only ships `scripts/teardown.py`: dry run by default;
+  `--yes` deletes agent → container apps → private endpoints → Foundry accounts
+  (delete + purge) → resource group, then verifies `az group exists` and
+  `list-deleted`. It deletes only resources tagged with the azd environment and
+  never a reused resource or a resource group it does not own.
+- **Held-out gate by default.** With >= 50 golden rows generate-only (and so
+  Auto's deploy stage, `threadlight-auto` 1.10.0) writes `evals/azure.eval.yaml`
+  with the ~30 % held-out split; below that `specs/deferred-steps.md` says so.
+- **Expert path kept.** Invocations stays the default protocol; the citation
+  filter can be switched off; teardown is dry-run unless `--yes`; the eval gate
+  YAML stays editable (`--gate-builtin`).
+- **Not verified.** Everything is offline (mocked SDKs, fixture traces, fake
+  az/azd). No live Responses endpoint, gateway trace, eval run or teardown ran.
+
 ### 2.89.0: the canvas opens and follows the run; a demo check for demo day
 
 - **Why.** v6 items 6 and 7. In the December field test the Agentic Loop canvas

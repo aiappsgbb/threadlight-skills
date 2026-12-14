@@ -264,7 +264,7 @@ class AlertArtifactTests(unittest.TestCase):
         self.assertNotEqual(caps["ab_comparison_present"]["status"], "pass")
 
 
-def _gate_pilot(tmp, *, rows=60, heldout=True, mapped=True, builtin="builtin.task_adherence",
+def _gate_pilot(tmp, *, rows=60, heldout=True, mapped=True, builtin=None,
                 spec="Escalate refunds over the ceiling; refuse prompt injection.", runs=None, tools=True):
     """Minimal pilot with an azure.eval.yaml gate, built with the real scaffold."""
     import json
@@ -282,8 +282,15 @@ def _gate_pilot(tmp, *, rows=60, heldout=True, mapped=True, builtin="builtin.tas
             fh.write(json.dumps({"name": f"r{i}", "category": ["ok", "refuse"][i % 2],
                                  "query": f"q{i}", "ground_truth": f"g{i}"}) + "\n")
     script = os.path.join(SKILL, "scripts", "eval_yaml.py")
+    tool_args = []
+    if tools:
+        # A tool-using agent's rows carry its tool definitions (v6 item 11).
+        tool_file = os.path.join(tmp, "tool-definitions.json")
+        with open(tool_file, "w", encoding="utf-8") as fh:
+            json.dump([{"name": "lookup", "description": "d", "parameters": {"type": "object"}}], fh)
+        tool_args = ["--tool-definitions", tool_file]
     subprocess.run([sys.executable, script, "split", golden, "--agent", "a",
-                    "--out-dir", os.path.join(evals, "datasets")], check=True, capture_output=True)
+                    "--out-dir", os.path.join(evals, "datasets"), *tool_args], check=True, capture_output=True)
     subprocess.run([sys.executable, script, "scaffold", "--agent", "a", "--rubric", "rub",
                     "--rubric-file", os.path.join(evals, "evaluators", "rubric.json"),
                     "--judge-model", "judge", "--evals-dir", evals], check=True, capture_output=True)
@@ -295,7 +302,8 @@ def _gate_pilot(tmp, *, rows=60, heldout=True, mapped=True, builtin="builtin.tas
         start = text.index("        dataMapping:")
         end = text.index("      - evaluator: builtin")
         text = text[:start] + text[end:]
-    text = text.replace("builtin.task_adherence", builtin)
+    if builtin:
+        text = text.replace("builtin.tool_call_accuracy" if tools else "builtin.task_adherence", builtin)
     open(path, "w", encoding="utf-8").write(text)
     if tools:
         cfg = os.path.join(tmp, "src", "agent", ".agent_configs", "baseline")
@@ -399,13 +407,25 @@ class GatePolicyTests(unittest.TestCase):
                             "--judge-model", "gpt-5.4-mini", "--evals-dir", evals], check=True)
             generated = open(os.path.join(evals, "azure.eval.yaml"), encoding="utf-8").read()
         recorded = open(os.path.join(fixture, "azure.eval.yaml"), encoding="utf-8").read()
-        self.assertEqual(generated, recorded)
+        # The rubric part the service accepted on 2026-11-21 is unchanged. The
+        # built-in now has an explicit documented mapping (v6 item 11): the
+        # recorded azd default added tool_calls to task_adherence, which its
+        # judge never receives. That mapping is not yet recorded against the service.
+        cut = "      - evaluator: builtin.task_adherence\n"
+        self.assertEqual(generated[:generated.index(cut)], recorded[:recorded.index(cut)])
+        gate = generated[generated.index(cut):generated.index("  - name: tlb-agent-optimizer-input")]
+        self.assertIn("name: task_adherence-mapped", gate)
+        self.assertIn('response: "{{sample.output_items}}"', gate)
+        self.assertNotIn("tool_calls", gate)
+        self.assertEqual(generated[generated.index("  - name: tlb-agent-optimizer-input"):],
+                         recorded[recorded.index("  - name: tlb-agent-optimizer-input"):])
         log = open(os.path.join(fixture, "create.log"), encoding="utf-8").read()
         self.assertEqual(log.count("Done: Created eval"), 2)
         import json
         stored = json.load(open(os.path.join(fixture, "stored-mappings.json")))
         self.assertEqual(stored["tlb-agent-gate"]["tlb-rubric-trajectory"]["response"], "{{sample.output_items}}")
         self.assertEqual(stored["tlb-agent-optimizer-input"]["tlb-rubric"]["response"], "{{sample.output_text}}")
+        self.assertIn("tool_calls", stored["tlb-agent-gate"]["task_adherence"])
 
     def test_split_holds_out_about_30_percent_per_category(self):
         sys.path.insert(0, os.path.join(SKILL, "scripts"))

@@ -146,7 +146,7 @@ Ownership is explicit, so the deploy step never discards design code:
 
 | Input (design workspace) | Output |
 |---|---|
-| `specs/SPEC.md`, `specs/manifest.json`, `specs/sample-data/`, `AGENTS.md`, `src/agent/skills/`, optional `specs/foundation.md`, `specs/knowledge/`, design-owned `src/mcp/server.py` | `azure.yaml`, `infra/`, `hooks/`, `src/agent/` (runtime + `requirements.lock` + offline `tests/`), `src/mcp/server.py` (real SPEC § 6 tools over the sample data, only when design wrote none) or `src/mcp/threadlight_mcp_entry.py` (serves the adopted design server), `src/mcp/Dockerfile` + `requirements.lock`, `specs/mcp-adoption.json` (when adopting), `evals/` (`run_evals.py`, `eval_dataset.jsonl`, `eval-config.json`, `requirements.lock`), `scripts/record_deploy_evidence.py`, `scripts/demo_check.py` (optional demo-day warm-up and check), `specs/deployment-posture.md`, `specs/deferred-steps.md`, `specs/project-tools.json`, `specs/foundry-package-manifest.json`, `tests/postdeploy-manifest.json`, `DEPLOY.md` |
+| `specs/SPEC.md`, `specs/manifest.json`, `specs/sample-data/`, `AGENTS.md`, `src/agent/skills/`, optional `specs/foundation.md`, `specs/knowledge/`, design-owned `src/mcp/server.py` | `azure.yaml`, `infra/`, `hooks/`, `src/agent/` (runtime + `requirements.lock` + offline `tests/`), `src/mcp/server.py` (real SPEC § 6 tools over the sample data, only when design wrote none) or `src/mcp/threadlight_mcp_entry.py` (serves the adopted design server), `src/mcp/Dockerfile` + `requirements.lock`, `specs/mcp-adoption.json` (when adopting), `evals/` (`run_evals.py`, `eval_dataset.jsonl`, `eval-config.json`, `requirements.lock`), `scripts/record_deploy_evidence.py`, `scripts/demo_check.py` (optional demo-day warm-up and check), `scripts/teardown.py` (ordered, verified teardown; dry run unless `--yes`), `evals/azure.eval.yaml` + `evals/datasets/<agent>-{optimize,heldout}.jsonl` (held-out gate, only with >= 50 golden rows; `specs/deferred-steps.md` reports the count otherwise), `specs/deployment-posture.md`, `specs/deferred-steps.md`, `specs/project-tools.json`, `specs/foundry-package-manifest.json`, `tests/postdeploy-manifest.json`, `DEPLOY.md` |
 
 **Generated contracts:**
 
@@ -288,3 +288,13 @@ required.
 Deployment is then the user's job, run with their own credentials:
 `azd auth login`, `azd up`, `python evals/run_evals.py`. After that, run the
 deferred steps.
+
+## v6 correctness defaults (each overridable)
+
+| Default | Override | Not verified |
+|---|---|---|
+| Protocol `invocations` (unchanged). `--protocol responses`, or `protocol: responses` in `specs/foundation.md` with the Copilot SDK, adds the `responses` protocol entry, `THREADLIGHT_AGENT_PROTOCOL=responses` and the hashed `azure-ai-agentserver-responses==2.4.0` pin; `/invocations` stays. Refused with `--sdk-line v1`, the voice front-end or a harness agent. | `--protocol invocations` wins over the foundation | the deployed `/responses` endpoint |
+| Grounded pilot (knowledge tool or `foundry-iq-index`): `THREADLIGHT_CITATION_CHECK=drop` in `azure.yaml` | `--citation-check mark\|off\|drop`, or edit `azure.yaml` | live answer quality with the filter |
+| `scripts/teardown.py`: dry run; `--yes` deletes agent, container apps, private endpoints, Foundry accounts (delete + purge), resource group, then verifies `az group exists` and `list-deleted`; only resources tagged `azd-env-name=<env>`, never reused ones | `--skip-agent`; `azd down --purge` still works | never executed here |
+| `evals/azure.eval.yaml` with the held-out split (threadlight-evals `eval_yaml.py`, rows carry `tool_definitions`; tool-using gate: rubric + `builtin.tool_call_accuracy`) when the golden set has >= 50 rows | edit the YAML or re-scaffold with `eval_yaml.py scaffold --gate-builtin` | the rubric file comes from `azd ai eval generate` |
+

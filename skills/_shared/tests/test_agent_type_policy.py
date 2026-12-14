@@ -184,20 +184,21 @@ def test_cli_prints_the_model_gateway_resolution(tmp_path):
     assert json.loads(out)["verdict"] == "stop"
 
 
-# --- Copilot SDK + Responses (gap A6) -----------------------------------------------
+# --- Copilot SDK + Responses (gap A6; implemented as an opt-in, v6 item 8) ----------------
 
-def test_copilot_sdk_responses_is_an_explicit_design_question_not_a_compatible_tuple():
+def test_copilot_sdk_responses_is_a_compatible_opt_in_never_the_default():
     policy = atp.load_policy()
     tuple_ = {"framework": "microsoft-copilot-sdk", "runtime_shape": "agent", "protocol": "responses"}
-    assert tuple_ not in policy["compatible_combinations"]
-    entry = next(e for e in policy["unsupported_combinations"]
-                 if {k: e[k] for k in tuple_} == tuple_)
-    assert entry["platform_status"].startswith("documented")
-    assert "learn.microsoft.com" in entry["platform_source"]
-    assert entry["repo_status"] == "not-implemented"
-    assert entry["design_question"]
+    assert tuple_ in policy["compatible_combinations"]
+    assert tuple_ in policy["operator_only_combinations"]  # explicit-supported-choice only
+    assert not any({k: e[k] for k in tuple_} == tuple_ for e in policy["unsupported_combinations"])
+    assert policy["default"]["protocol"] == "invocations"
+    note = policy["copilot_sdk_responses"]
+    assert note["repo_status"] == "implemented-opt-in" and "learn.microsoft.com" in note["platform_source"]
+    assert "THREADLIGHT_AGENT_PROTOCOL=responses" in note["repo_evidence"]
+    assert "not verified live" in note["live_status"]
     ghcp = REPO / "skills/threadlight-deploy/references/hosted-agent/ghcp/references"
-    # If the GHCP template starts serving Responses, this policy entry must be revisited.
-    assert "InvocationAgentServerHost" in (ghcp / "container.py").read_text(encoding="utf-8")
-    assert "azure.ai.agentserver.responses" not in (ghcp / "container.py").read_text(encoding="utf-8")
+    container = (ghcp / "container.py").read_text(encoding="utf-8")
+    # The template really serves it, next to the unchanged Invocations default.
+    assert "ResponsesAgentServerHost" in container and "InvocationAgentServerHost" in container
     assert "protocol: invocations" in (ghcp / "yaml/azure.yaml").read_text(encoding="utf-8")

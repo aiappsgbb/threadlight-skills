@@ -39,6 +39,8 @@ import re
 import sys
 
 VERSION = "0.3.0"
+TOOL_CALL_EVALUATORS = ("builtin.tool_call_accuracy", "builtin.tool_selection", "builtin.tool_input_accuracy",
+                        "builtin.tool_output_utilization", "builtin.tool_call_success", "builtin.tool_use_quality")
 MANIFEST_SCHEMA = "threadlight-evals-manifest/v1"
 
 
@@ -476,10 +478,20 @@ def _gate_policy(root: str, caps: dict) -> dict | None:
     completion = [str(ev.get("name")) for ev in gates
                   if any((r or {}).get("evaluator") == "builtin.task_completion" for r in ev.get("evaluators") or [])]
     spec_text = "\n".join(_read(p) for p in _spec_files(root))
+    adherence_only = [str(ev.get("name")) for ev in gates
+                      if any((r or {}).get("evaluator") == "builtin.task_adherence" for r in ev.get("evaluators") or [])
+                      and not any(str((r or {}).get("evaluator")) in TOOL_CALL_EVALUATORS
+                                  for r in ev.get("evaluators") or [])]
     if completion and REFUSAL_MARKERS.search(spec_text):
         _cap(caps, "gate_evaluator_suitable", "should-fix", ", ".join(completion),
              "builtin.task_completion gates a SPEC with refusal/escalation criteria and scores them as "
              "failures; gate with the rubric + builtin.task_adherence or builtin.intent_resolution")
+    elif adherence_only and _tool_using(root):
+        _cap(caps, "gate_evaluator_suitable", "should-fix", ", ".join(adherence_only),
+             "builtin.task_adherence gates a tool-using agent but its judge receives empty TOOL_CALLS "
+             "(v16-19 declare no tool_calls input; Agentic Loop SDD run 2026-12) and fails retrieval rows; "
+             "add builtin.tool_call_accuracy with tool_definitions from the dataset (eval_yaml.py split "
+             "--tool-definitions) and check runs with eval_yaml.py validity")
     else:
         _cap(caps, "gate_evaluator_suitable", "pass", rel)
 
@@ -495,6 +507,10 @@ def _gate_policy(root: str, caps: dict) -> dict | None:
         return None
     runs = [r for r in record.get("runs") or [] if isinstance(r, dict)
             and isinstance(r.get("pass_rate"), (int, float)) and r.get("run_id")]
+    # An INVALID run (its judge got empty TOOL_CALLS on rows with tool calls) is
+    # not a gate result: it neither passes nor fails, it blocks.
+    invalid_runs = [r["run_id"] for r in runs if _run_invalid(root, r)]
+    runs = [r for r in runs if r["run_id"] not in invalid_runs]
     baseline = record.get("baseline") if isinstance(record.get("baseline"), dict) else None
     tolerance, floor = record.get("tolerance"), record.get("floor")
     mean = round(sum(r["pass_rate"] for r in runs) / len(runs), 4) if runs else None
@@ -502,6 +518,13 @@ def _gate_policy(root: str, caps: dict) -> dict | None:
             "mean": mean, "baseline_run_id": (baseline or {}).get("run_id"),
             "baseline_pass_rate": (baseline or {}).get("pass_rate"), "tolerance": tolerance,
             "floor": floor, "decision": "not-decided"}
+    if invalid_runs:
+        gate["decision"] = "invalid"
+        gate["invalid_runs"] = invalid_runs
+        _cap(caps, "gate_runs_recorded", "must-fix", ", ".join(invalid_runs),
+             f"INVALID gate run(s) {', '.join(invalid_runs)}: rows with tool calls reached the judge with empty "
+             "TOOL_CALLS (eval_yaml.py validity); fix the evaluator inputs and re-run, the score is not a result")
+        return gate
     if len(runs) < 2 or not isinstance(tolerance, (int, float)) or not isinstance(floor, (int, float)):
         _cap(caps, "gate_runs_recorded", "should-fix", _rel(root, runs_path),
              "a gate decision needs >= 2 runs (mean), a numeric tolerance and an absolute floor")
@@ -523,6 +546,25 @@ def _gate_policy(root: str, caps: dict) -> dict | None:
     else:
         _cap(caps, "gate_runs_recorded", "pass", f"mean {mean} over {len(runs)} runs")
     return gate
+
+
+def _run_invalid(root: str, run: dict) -> bool:
+    if str(run.get("validity", "")).upper() == "INVALID":
+        return True
+    export = run.get("export")
+    if not export:
+        return False
+    path = os.path.join(root, str(export))
+    if not os.path.isfile(path):
+        return False
+    spec = importlib.util.spec_from_file_location(
+        "_threadlight_eval_yaml", os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval_yaml.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        return module.validity(json.loads(_read(path)))["verdict"] == "INVALID"
+    except ValueError:
+        return False
 
 
 def _ab_comparison(root: str) -> str | None:

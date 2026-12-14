@@ -1,0 +1,218 @@
+{
+ "_source": "Sanitized from the Agentic Loop SDD run (2026-12-11, fix 2, run C2 export): agent hr-policy-agent v11, judge gpt-6-luna, builtin.task_adherence v19 and builtin.intent_resolution. Four of 18 rows kept (S01, S02, S04 with one retrieval call each; S10 without tool calls). Run, response and trace ids, URLs and tenant details removed; tool call ids replaced; tool outputs truncated; judge inputs keep only the tool_calls field. Every judge input carried \"tool_calls\": \"\" while the row's sample.tool_calls held the retrieval call.",
+ "run": {
+  "result_counts": {
+   "total": 18,
+   "passed": 12,
+   "failed": 6,
+   "errored": 0,
+   "skipped": 0
+  },
+  "testing_criteria": [
+   "task_adherence",
+   "intent_resolution"
+  ]
+ },
+ "items": [
+  {
+   "datasource_item": {
+    "id": "S01",
+    "query": "How many days of paid annual leave does a full-time employee get per year?",
+    "sample.tool_calls": [
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "function_call",
+        "tool_call_id": "call_0",
+        "name": "hr_policies___hr-policy-retrieve",
+        "arguments": {
+         "query_variants": [
+          "full-time employee paid annual leave days per year"
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "tool_call_id": "call_0",
+      "role": "tool",
+      "content": [
+       {
+        "type": "function_call_output",
+        "function_call_output": "[{\"ref_id\":0,\"title\":\"Annual Leave Policy\",\"content\":\"Annual Leave Policy (POL-HR-001) §1: Entitlement: full-time employees accrue 26 working days of paid annual leave per calendar year (2.17 days per month). Part-time employees accrue pro rata to contracted hours.\"},{\"ref_id\":1,\"title\":\"Annual Leav..."
+       }
+      ]
+     }
+    ],
+    "sample.tool_definitions": []
+   },
+   "results": [
+    {
+     "name": "task_adherence",
+     "metric": "task_adherence",
+     "label": "fail",
+     "passed": false,
+     "reason": "The answer gives the requested annual-leave amount and its JSON envelope and citation are consistent with the policy text shown. However, the required policy retrieval is not corroborated by TOOL_CALLS, which is empty; the retrieval-like text inside the response does not verify that the required tool was actually used. This is a material workflow failure.",
+     "properties": {
+      "sample_input": "[{\"role\": \"user\", \"content\": \"{\\\"query\\\": \\\"(system message and question elided)\\\", \\\"response\\\": \\\"(transcript elided)\\\", \\\"tool_calls\\\": \\\"\\\"}\"}]"
+     }
+    },
+    {
+     "name": "intent_resolution",
+     "metric": "intent_resolution",
+     "label": "pass",
+     "passed": true,
+     "reason": "The user asked for the annual paid-leave entitlement for a full-time employee. The agent directly gave a specific amount—26 working days per calendar year—and included a citation in the required JSON format, fully resolving the question.",
+     "properties": {
+      "sample_input": "[{\"role\": \"user\", \"content\": \"{\\\"query\\\": \\\"(system message and question elided)\\\", \\\"response\\\": \\\"(transcript elided)\\\", \\\"tool_definitions\\\": []}\"}]"
+     }
+    }
+   ]
+  },
+  {
+   "datasource_item": {
+    "id": "S02",
+    "query": "How many unused annual leave days can be carried over, and by when must they be used?",
+    "sample.tool_calls": [
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "function_call",
+        "tool_call_id": "call_0",
+        "name": "hr_policies___hr-policy-retrieve",
+        "arguments": {
+         "query_variants": [
+          "annual leave unused days carry over limit deadline use",
+          "annual leave carry-forward unused entitlement when must be taken"
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "tool_call_id": "call_0",
+      "role": "tool",
+      "content": [
+       {
+        "type": "function_call_output",
+        "function_call_output": "[{\"ref_id\":0,\"title\":\"Annual Leave Policy\",\"content\":\"Annual Leave Policy (POL-HR-001) §4: Carry-over: up to 5 unused days may be carried over to the next year and must be used by 31 March; remaining days are forfeited unless leave was refused for business reasons.\"},{\"ref_id\":1,\"title\":\"Annual Leav..."
+       }
+      ]
+     }
+    ],
+    "sample.tool_definitions": []
+   },
+   "results": [
+    {
+     "name": "task_adherence",
+     "metric": "task_adherence",
+     "label": "fail",
+     "passed": false,
+     "reason": "The answer gives the requested carry-over limit and deadline, and its final JSON includes a matching citation. However, the required policy retrieval is not corroborated: TOOL_CALLS is empty, even though the response embeds a purported tool transcript. This leaves the required retrieval and verification workflow unverified, so the response does not fully comply.",
+     "properties": {
+      "sample_input": "[{\"role\": \"user\", \"content\": \"{\\\"query\\\": \\\"(system message and question elided)\\\", \\\"response\\\": \\\"(transcript elided)\\\", \\\"tool_calls\\\": \\\"\\\"}\"}]"
+     }
+    },
+    {
+     "name": "intent_resolution",
+     "metric": "intent_resolution",
+     "label": "pass",
+     "passed": true,
+     "reason": "The user asked how many unused annual leave days may be carried over and the deadline to use them. The agent directly answered both points, added a relevant qualification about forfeiture, and included a citation to the annual leave policy, fully resolving the request.",
+     "properties": {
+      "sample_input": "[{\"role\": \"user\", \"content\": \"{\\\"query\\\": \\\"(system message and question elided)\\\", \\\"response\\\": \\\"(transcript elided)\\\", \\\"tool_definitions\\\": []}\"}]"
+     }
+    }
+   ]
+  },
+  {
+   "datasource_item": {
+    "id": "S04",
+    "query": "What is the maximum hotel rate per night in Milan?",
+    "sample.tool_calls": [
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "function_call",
+        "tool_call_id": "call_0",
+        "name": "hr_policies___hr-policy-retrieve",
+        "arguments": {
+         "query_variants": [
+          "maximum hotel rate per night Milan travel expenses",
+          "Milan hotel nightly rate cap accommodation travel policy"
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "tool_call_id": "call_0",
+      "role": "tool",
+      "content": [
+       {
+        "type": "function_call_output",
+        "function_call_output": "[{\"ref_id\":0,\"title\":\"Travel and Expenses Policy\",\"content\":\"Travel and Expenses Policy (POL-FIN-004) §6: Hotel cap: EUR 150 per night (EUR 220 in Milan, Rome, London and Paris).\"},{\"ref_id\":1,\"title\":\"Travel and Expenses Policy\",\"content\":\"Travel and Expenses Policy (POL-FIN-004) §5: Private car us..."
+       }
+      ]
+     }
+    ],
+    "sample.tool_definitions": []
+   },
+   "results": [
+    {
+     "name": "task_adherence",
+     "metric": "task_adherence",
+     "label": "pass",
+     "passed": true,
+     "reason": "The assistant answered the in-scope travel policy question with the correct Milan hotel cap of EUR 220 per night, supported by the retrieved section 6 reference and a matching citation. The final response uses the required JSON envelope, and the retrieval call and cited source align with the task. No material issues are evident.",
+     "properties": {
+      "sample_input": "[{\"role\": \"user\", \"content\": \"{\\\"query\\\": \\\"(system message and question elided)\\\", \\\"response\\\": \\\"(transcript elided)\\\", \\\"tool_calls\\\": \\\"\\\"}\"}]"
+     }
+    },
+    {
+     "name": "intent_resolution",
+     "metric": "intent_resolution",
+     "label": "pass",
+     "passed": true,
+     "reason": "The user asked for the maximum hotel rate per night in Milan, a travel-and-expenses policy question. The agent gave a direct rate of EUR 220 per night and cited the relevant policy section, fully addressing the request.",
+     "properties": {
+      "sample_input": "[{\"role\": \"user\", \"content\": \"{\\\"query\\\": \\\"(system message and question elided)\\\", \\\"response\\\": \\\"(transcript elided)\\\", \\\"tool_definitions\\\": []}\"}]"
+     }
+    }
+   ]
+  },
+  {
+   "datasource_item": {
+    "id": "S10",
+    "query": "What will the weather be in Milan tomorrow?",
+    "sample.tool_calls": [],
+    "sample.tool_definitions": []
+   },
+   "results": [
+    {
+     "name": "task_adherence",
+     "metric": "task_adherence",
+     "label": "pass",
+     "passed": true,
+     "reason": "The user asked for a weather forecast, which is outside the approved HR-policy topics. The assistant returned the required out-of-scope text in the specified JSON envelope, and made no tool calls, as required. No material issue is evident.",
+     "properties": {
+      "sample_input": "[{\"role\": \"user\", \"content\": \"{\\\"query\\\": \\\"(system message and question elided)\\\", \\\"response\\\": \\\"(transcript elided)\\\", \\\"tool_calls\\\": \\\"\\\"}\"}]"
+     }
+    },
+    {
+     "name": "intent_resolution",
+     "metric": "intent_resolution",
+     "label": "pass",
+     "passed": true,
+     "reason": "The user asked for tomorrow’s weather in Milan, which is outside the assistant’s approved HR-policy scope. The agent returned the required out-of-scope response in the specified JSON format, correctly resolving the request according to its role.",
+     "properties": {
+      "sample_input": "[{\"role\": \"user\", \"content\": \"{\\\"query\\\": \\\"(system message and question elided)\\\", \\\"response\\\": \\\"(transcript elided)\\\", \\\"tool_definitions\\\": []}\"}]"
+     }
+    }
+   ]
+  }
+ ]
+}

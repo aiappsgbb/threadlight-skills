@@ -9,7 +9,7 @@ model, prompt or tool swap, and before you accept an Agent Optimizer candidate.
 
 ```sh
 python <threadlight-skills>/skills/threadlight-evals/scripts/eval_yaml.py split \
-  evals/golden.jsonl --agent <agent> --out-dir evals/datasets
+  evals/golden.jsonl --agent <agent> --out-dir evals/datasets [--tool-definitions tools.json]
 python <threadlight-skills>/skills/threadlight-evals/scripts/eval_yaml.py scaffold \
   --agent <agent> --rubric <rubric> --rubric-file evals/evaluators/<rubric>.json \
   --judge-model <judge-deployment> --evals-dir evals
@@ -18,12 +18,45 @@ azd ai eval create <agent>-optimizer-input
 ```
 
 Golden rows are `{"name", "query", "ground_truth"}`; add `"category"` to
-stratify the split. The scaffold writes two evals:
+stratify the split. `--tool-definitions` adds the agent's tool definitions
+(`name`, `description`, JSON Schema `parameters`) to every row, so evaluators
+read them from the dataset (`{{item.tool_definitions}}`, the Learn mapping;
+`sample.tool_definitions` was empty in the Agentic Loop SDD export).
+`threadlight-deploy` generate-only writes all of this itself when the golden
+set has at least 50 rows. The scaffold writes two evals:
 
-| Eval | Dataset | Rubric `dataMapping` | Used by |
+| Eval | Dataset | `dataMapping` | Used by |
 |---|---|---|---|
-| `<agent>-gate` | held-out (~30 %) | `response: {{sample.output_items}}`, `tool_calls`, `tool_definitions`, `ground_truth: {{item.ground_truth}}` | release gate, CI |
+| `<agent>-gate` | held-out (~30 %) | rubric: `response: {{sample.output_items}}`, `tool_calls`, `tool_definitions`, `ground_truth: {{item.ground_truth}}`; each built-in: only its documented inputs (below) | release gate, CI |
 | `<agent>-optimizer-input` | optimizer part | none | `azd ai agent optimize --eval` only |
+
+Gate built-ins (override with `scaffold --gate-builtin <evaluator>`, repeatable):
+
+| Agent | Built-in | Mapping (Learn [agent evaluators](https://learn.microsoft.com/azure/foundry/concepts/evaluation-evaluators/agent-evaluators), "Required inputs") |
+|---|---|---|
+| No tools | `builtin.task_adherence` (criterion `task_adherence-mapped`) | `query`, `response`; never `tool_calls` |
+| Tool-using (rows carry `tool_definitions`) | `builtin.tool_call_accuracy` (criterion `tool_call_accuracy-mapped`) | `query`, `response`, `tool_calls: {{sample.tool_calls}}`, `tool_definitions: {{item.tool_definitions}}` |
+
+Why task adherence is not the tool-using default. **Tested, 2026-12-11**
+(Agentic Loop SDD run, sanitized export in
+`references/fixtures/al-sdd-task-adherence/`): `builtin.task_adherence` v16-19
+declares only `query`, `response`, `messages` and `tool_definitions`. Every judge
+input carried `"tool_calls": ""` while each retrieval row's `sample.tool_calls`
+held the call, and the judge failed retrieval rows on "TOOL_CALLS is empty" (12/18
+in the gate run). An explicit `tool_calls` mapping still failed 5/5, and
+`messages` is rejected at turn level. Tool Call Accuracy documents `tool_calls`
+as an input; whether its judge receives them is checked per run (below), not
+assumed. Learn lists limited support for Foundry IQ (Azure AI Search), Bing,
+SharePoint, Code Interpreter, Fabric and Web Search tool calls: with those, keep
+the rubric and drop `tool_call_accuracy` with `--gate-builtin`.
+
+**Run validity.** `eval_yaml.py validity <export.json>` (exit 3) marks a run
+**INVALID** when a row with tool calls reached a judge with empty TOOL_CALLS
+(`"tool_calls": ""` in the judge input, or the reason says TOOL_CALLS was empty).
+An INVALID run is not a failure and not a pass: fix the evaluator inputs and
+re-run. Record `"export": "<path>"` (or `"validity": "INVALID"`) on the run in
+`evals/gate-runs.json`; `evals_check.py` excludes it from the mean and reports
+EVAL-109 must-fix.
 
 Why two evals:
 
@@ -103,9 +136,11 @@ azd ai eval run start --eval <agent>-gate --name gate-$RUN --wait --fail-on pass
 - **The overall pass rate needs every evaluator to pass,** so this capped the
   gate at about 60 % while the rubric passed 86.7 %.
 - **Gate a policy-gated agent with** the trajectory-mapped rubric plus
-  `builtin.task_adherence` or `builtin.intent_resolution`.
+  `builtin.task_adherence` or `builtin.intent_resolution`; a tool-using agent
+  with the rubric plus `builtin.tool_call_accuracy` (section 1).
 - **Should-fix** when `task_completion` gates a SPEC that has refusal or
-  escalation criteria.
+  escalation criteria, or when `task_adherence` is the only built-in gating a
+  tool-using agent (its judge gets empty TOOL_CALLS).
 
 ## 5. Optimizer candidate review checklist
 

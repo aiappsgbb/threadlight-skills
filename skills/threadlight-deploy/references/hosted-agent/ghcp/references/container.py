@@ -25,6 +25,12 @@ use this agent as its conversation engine. Voice Live owns audio; this file
 maps ``user.message`` text onto the same Copilot conversation logic. Off by
 default; the generator sets it only on an explicit user opt-in.
 
+Optional Responses protocol: with ``THREADLIGHT_AGENT_PROTOCOL=responses`` the
+container also serves ``/responses`` (``azure-ai-agentserver-responses``) on the
+same Copilot conversation logic; ``/invocations`` stays. Default: Invocations
+only. ``THREADLIGHT_CITATION_CHECK`` (off | drop | mark) checks the answer's
+citations against the turn's tool results (see "Citation check" below).
+
 Usage:
     Copy this file as ``main.py`` in your agent project root.
     Adapt ``_load_mcp_servers()`` for your MCP server configuration
@@ -140,6 +146,7 @@ class _TurnTelemetry:
         self.totals = {"model_calls": 0, "tool_calls": 0, "model_failures": 0, "throttled": 0,
                        "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
         self._model = ""
+        self._citations = [0, 0]
         try:
             if _TRACER is not None:
                 # The invocation id joins these spans to the caller's request:
@@ -169,6 +176,18 @@ class _TurnTelemetry:
 
     def sent(self) -> None:
         self._sent_ns = time.time_ns()
+
+    def citations(self, checked: int, unverified: int) -> None:
+        if self._turn is None or not checked:
+            return
+        try:
+            self._citations[0] += checked
+            self._citations[1] += unverified
+            self._turn.set_attribute("threadlight.citations.checked", self._citations[0])
+            self._turn.set_attribute("threadlight.citations.unverified", self._citations[1])
+            self._turn.set_attribute("threadlight.citations.action", CITATION_CHECK)
+        except Exception:  # noqa: BLE001
+            pass
 
     def observe(self, event) -> None:
         try:
@@ -552,7 +571,27 @@ async def _toolbox_tools(call_id: str) -> list:
 
 VOICE_BRIDGE = os.environ.get("THREADLIGHT_VOICE_BRIDGE", "").strip().lower() in ("1", "true")
 
-if VOICE_BRIDGE:
+# Protocol (opt-in Responses): "invocations" (default) serves /invocations only.
+# "responses" composes the documented multi-protocol host
+# (InvocationAgentServerHost + ResponsesAgentServerHost, azure-ai-agentserver-
+# invocations docstring) so /responses is served next to /invocations on the
+# same Copilot conversation logic; the chat workspace, demo check and evals keep
+# using /invocations. An unknown value fails closed: invalid is not "off".
+AGENT_PROTOCOL = (os.environ.get("THREADLIGHT_AGENT_PROTOCOL", "") or "invocations").strip().lower()
+if AGENT_PROTOCOL not in ("invocations", "responses"):
+    raise RuntimeError(f"THREADLIGHT_AGENT_PROTOCOL must be invocations or responses, got {AGENT_PROTOCOL!r}")
+if VOICE_BRIDGE and AGENT_PROTOCOL == "responses":
+    raise RuntimeError("THREADLIGHT_VOICE_BRIDGE needs THREADLIGHT_AGENT_PROTOCOL=invocations: the voice "
+                       "front-end is served on the Invocations host (/invocations_ws)")
+
+if AGENT_PROTOCOL == "responses":
+    from azure.ai.agentserver.responses import ResponsesAgentServerHost, TextResponse
+
+    class _InvocationsAndResponsesHost(InvocationAgentServerHost, ResponsesAgentServerHost):
+        """One process, one session store: /invocations and /responses."""
+
+    app = _InvocationsAndResponsesHost()
+elif VOICE_BRIDGE:
     # Same Invocations host plus the typed Voice Live Bridge routes
     # (/invocations_ws and /voice_conversation_engine).
     from azure.ai.agentserver.invocations.voice import (
@@ -1057,6 +1096,124 @@ def _event_payload(event) -> dict | None:
         return None
 
 
+# ---------------------------------------------------------------------------
+# Citation check (THREADLIGHT_CITATION_CHECK = off | drop | mark)
+# ---------------------------------------------------------------------------
+# A grounded answer may cite only what the knowledge tools returned in the same
+# turn (field test 2026-12, Q07: the answer cited POL-HR-005 §2, a clause its
+# tool call never returned). Every bracketed document citation of an assistant
+# message ("[POL-HR-005 v1.4 §2]", several separated by ";") is checked against
+# that turn's tool results: the document id must appear in one retrieved record
+# and, when the citation names a clause (§2, section 2, clause 2), that record
+# must carry the clause. "drop" removes the unverified ones and says how many,
+# "mark" appends " (unverified)", "off" (default; generate-only sets "drop" for
+# grounded pilots) leaves the text alone. Business rule ids (default BR-<n>,
+# THREADLIGHT_CITATION_IGNORE) are SPEC rules, not retrieved documents. The turn
+# span records counts only (metadata, never the citations or the answer).
+
+CITATION_CHECK = (os.environ.get("THREADLIGHT_CITATION_CHECK", "") or "off").strip().lower()
+if CITATION_CHECK not in ("off", "drop", "mark"):
+    raise RuntimeError(f"THREADLIGHT_CITATION_CHECK must be off, drop or mark, got {CITATION_CHECK!r}")
+_CITATION_IGNORE = re.compile(os.environ.get("THREADLIGHT_CITATION_IGNORE", "") or r"BR-\d+")
+_CITATION_BRACKET = re.compile(r" ?\[([^\[\]\n]{2,200})\](?!\()")
+_DOC_ID = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b")
+_CLAUSE_MARK = r"(?:§+\s*|\b(?:section|clause|sec\.|article|art\.)\s+)"
+_CLAUSE = re.compile(_CLAUSE_MARK + r"([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)", re.I)
+_CLAUSE_KEYS = ("clause", "clause_id", "section", "section_id", "paragraph", "article")
+
+
+class _TurnCitations:
+    """The tool results of one turn and the check of its assistant messages."""
+
+    def __init__(self, telemetry: "_TurnTelemetry | None" = None) -> None:
+        self._units: list[tuple[str, set[str]]] = []
+        self._telemetry = telemetry
+
+    def observe(self, event) -> None:
+        if CITATION_CHECK == "off" or _event_kind(event) != "tool.execution_complete":
+            return
+        result = getattr(getattr(event, "data", None), "result", None)
+        for value in (getattr(result, "content", None), getattr(result, "detailed_content", None),
+                      getattr(result, "structured_content", None), result if isinstance(result, str) else None):
+            if value is None:
+                continue
+            self._add(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str))
+
+    def _add(self, text: str) -> None:
+        try:
+            data = json.loads(text)
+        except (TypeError, ValueError):
+            data = None
+        if isinstance(data, (dict, list)):
+            self._walk(data)
+        else:
+            self._units += [(part, set()) for part in re.split(r"\n\s*\n", text) if part.strip()]
+
+    def _walk(self, node) -> None:
+        if isinstance(node, list):
+            for item in node:
+                self._walk(item)
+        elif isinstance(node, dict):
+            children = [v for v in node.values() if isinstance(v, (dict, list))]
+            if not any(isinstance(v, dict) or (isinstance(v, list) and any(isinstance(i, dict) for i in v))
+                       for v in children):
+                clauses = {str(v).strip().lstrip("§").strip().lower() for k, v in node.items()
+                           if str(k).lower() in _CLAUSE_KEYS and isinstance(v, (str, int))}
+                self._units.append((json.dumps(node, ensure_ascii=False), clauses))
+            for child in children:
+                self._walk(child)
+        elif isinstance(node, str):
+            self._units += [(part, set()) for part in re.split(r"\n\s*\n", node) if part.strip()]
+
+    def _verified(self, doc: str, clause: str | None) -> bool:
+        for text, clauses in self._units:
+            if not re.search(rf"(?<![\w-]){re.escape(doc)}(?![\w-])", text, re.I):
+                continue
+            if clause is None or clause.lower() in clauses:
+                return True
+            if re.search(_CLAUSE_MARK + re.escape(clause) + r"(?![\w.])", text, re.I):
+                return True
+        return False
+
+    def check(self, text: str) -> str:
+        if CITATION_CHECK == "off" or not text:
+            return text
+        checked = unverified = 0
+
+        def bracket(match: re.Match) -> str:
+            nonlocal checked, unverified
+            kept = []
+            for part in match.group(1).split(";"):
+                doc = _DOC_ID.search(part)
+                if doc is None or _CITATION_IGNORE.fullmatch(doc.group(0)):
+                    kept.append(part)
+                    continue
+                checked += 1
+                clause = _CLAUSE.search(part)
+                if self._verified(doc.group(0), clause.group(1) if clause else None):
+                    kept.append(part)
+                    continue
+                unverified += 1
+                if CITATION_CHECK == "mark":
+                    kept.append(part.rstrip() + " (unverified)")
+            if not kept:
+                return ""
+            lead = " " if match.group(0).startswith(" ") else ""
+            return f"{lead}[{';'.join(kept)}]"
+
+        out = _CITATION_BRACKET.sub(bracket, text)
+        if self._telemetry is not None:
+            self._telemetry.citations(checked, unverified)
+        if unverified:
+            logger.warning("Citation check: %d of %d citation(s) not in this turn's tool results (%s)",
+                           unverified, checked, CITATION_CHECK)
+        if unverified and CITATION_CHECK == "drop":
+            noun = "citation" if unverified == 1 else "citations"
+            out = (out.rstrip() + f"\n\n(Removed {unverified} {noun} not in the sources retrieved for this "
+                   "answer.)")
+        return out
+
+
 async def _stream_response(invocation_id: str, input_text: str, session_key: str = "", call_id: str = ""):
     """Stream CopilotClient events as SSE."""
     telemetry = _TurnTelemetry(invocation_id)
@@ -1074,10 +1231,12 @@ async def _stream_response(invocation_id: str, input_text: str, session_key: str
 
 async def _stream_session(session, invocation_id: str, input_text: str, telemetry: "_TurnTelemetry | None" = None):
     queue: asyncio.Queue = asyncio.Queue()
+    cites = _TurnCitations(telemetry)
 
     def on_event(event):
         if telemetry is not None:
             telemetry.observe(event)
+        cites.observe(event)
         if event.type == SessionEventType.SESSION_IDLE:
             queue.put_nowait(None)
         elif event.type == SessionEventType.SESSION_ERROR:
@@ -1099,6 +1258,8 @@ async def _stream_session(session, invocation_id: str, input_text: str, telemetr
                 break
             payload = _event_payload(item)
             if payload is not None:
+                if payload.get("type") == "assistant.message" and isinstance(payload.get("data"), dict):
+                    payload["data"]["content"] = cites.check(payload["data"].get("content") or "")
                 yield f"data: {json.dumps(payload)}\n\n".encode()
 
         yield f"event: done\ndata: {json.dumps({'invocation_id': invocation_id})}\n\n".encode()
@@ -1131,10 +1292,12 @@ async def _final_answer_response(input_text: str, session_key: str = "", call_id
 
 async def _final_answer_session(session, input_text: str, telemetry: "_TurnTelemetry | None" = None):
     queue: asyncio.Queue = asyncio.Queue()
+    cites = _TurnCitations(telemetry)
 
     def on_event(event):
         if telemetry is not None:
             telemetry.observe(event)
+        cites.observe(event)
         if event.type == SessionEventType.SESSION_IDLE:
             queue.put_nowait(None)
         elif event.type == SessionEventType.SESSION_ERROR:
@@ -1161,7 +1324,8 @@ async def _final_answer_session(session, input_text: str, telemetry: "_TurnTelem
                 break
             if item.strip():
                 final = item
-        yield (final or "Error: the agent returned no answer.").encode("utf-8")
+        yield (cites.check(final) if final and not final.startswith("Error: ") else
+               final or "Error: the agent returned no answer.").encode("utf-8")
     finally:
         unsubscribe()
 
@@ -1329,8 +1493,11 @@ if DURABLE_TURNS:
                     _save_turn(record)  # watermark BEFORE the upstream send
                     queue: asyncio.Queue = asyncio.Queue()
 
+                    cites = _TurnCitations(telemetry)
+
                     def on_event(event):
                         telemetry.observe(event)
+                        cites.observe(event)
                         if event.type == SessionEventType.SESSION_IDLE:
                             queue.put_nowait(None)
                         elif event.type == SessionEventType.SESSION_ERROR:
@@ -1357,6 +1524,8 @@ if DURABLE_TURNS:
                             payload = _event_payload(item)
                             if payload is None:
                                 continue
+                            if _payload_kind(payload) == "assistant.message" and isinstance(payload.get("data"), dict):
+                                payload["data"]["content"] = cites.check(_event_content(payload))
                             if _payload_kind(payload) == "assistant.message" and _event_content(payload).strip():
                                 answer = _event_content(payload)
                             await emit(payload)
@@ -1483,6 +1652,50 @@ async def handle_invoke(request: Request) -> Response:
     )
 
 
+if AGENT_PROTOCOL == "responses":
+    _response_chains: "OrderedDict[str, str]" = OrderedDict()
+    _MAX_RESPONSE_CHAINS = 1024
+
+    def _responses_session_key(request, context) -> str:
+        """The Copilot session key of a Responses turn ("" = fresh).
+
+        A ``conversation_id`` turn uses ``context.conversation_chain_id`` (the
+        same for every turn of the conversation). Without steering the SDK gives
+        each ``previous_response_id`` turn its own chain id, so the chain is kept
+        here: response id -> session key (in memory; after a restart the chain
+        starts a new Copilot conversation, a conversation id does not).
+        """
+        if _toolbox_enabled():
+            return ""
+        if getattr(context, "conversation_id", None):
+            return str(context.conversation_chain_id)
+        previous = (request.get("previous_response_id") if isinstance(request, dict)
+                    else getattr(request, "previous_response_id", None))
+        key = _response_chains.get(str(previous or "")) or str(context.response_id)
+        _response_chains[str(context.response_id)] = key
+        while len(_response_chains) > _MAX_RESPONSE_CHAINS:
+            _response_chains.popitem(last=False)
+        return key
+
+    @app.response_handler
+    async def handle_response(request, context, cancellation_signal):
+        """One Copilot turn per Responses request; the final answer is the output text.
+
+        Chained requests continue their Copilot session (see
+        ``_responses_session_key``); a toolbox turn uses a fresh session, as on
+        /invocations. Citations are checked as on the non-streaming path.
+        """
+        input_text = await context.get_input_text()
+        session_key = _responses_session_key(request, context)
+        call_id = str(getattr(getattr(context, "platform_context", None), "call_id", "") or "")
+
+        async def answer() -> str:
+            chunks = [chunk async for chunk in _final_answer_response(input_text, session_key, call_id)]
+            return b"".join(chunks).decode("utf-8").strip()
+
+        return TextResponse(context, request, text=answer)
+
+
 # ---------------------------------------------------------------------------
 # Voice Live Bridge Protocol 1.0 (opt-in Foundry Hosted Voice front-end)
 # ---------------------------------------------------------------------------
@@ -1601,8 +1814,10 @@ _voice_cleanups: set[asyncio.Task] = set()
 async def _final_answer(session, input_text: str) -> str:
     """Run one Copilot turn and return its final assistant message."""
     queue: asyncio.Queue = asyncio.Queue()
+    cites = _TurnCitations()
 
     def on_event(event):
+        cites.observe(event)
         if event.type == SessionEventType.SESSION_IDLE:
             queue.put_nowait(None)
         elif event.type == SessionEventType.SESSION_ERROR:
@@ -1617,7 +1832,7 @@ async def _final_answer(session, input_text: str) -> str:
         while True:
             item = await queue.get()
             if item is None:
-                return final
+                return cites.check(final)
             if isinstance(item, Exception):
                 raise item
             if item.strip():
@@ -1841,5 +2056,6 @@ if __name__ == "__main__":
             "FOUNDRY_PROJECT_ENDPOINT + AZURE_AI_MODEL_DEPLOYMENT_NAME "
             "(BYOK Foundry model)"
         )
-    logger.info("GHCP SDK + Invocations starting (BYOK=%s, GITHUB_TOKEN=%s)", has_byok, has_token)
+    logger.info("GHCP SDK + %s starting (BYOK=%s, GITHUB_TOKEN=%s)",
+                "Invocations + Responses" if AGENT_PROTOCOL == "responses" else "Invocations", has_byok, has_token)
     app.run()
