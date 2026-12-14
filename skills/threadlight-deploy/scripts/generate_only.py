@@ -84,11 +84,13 @@ PILOT_MODULES = {"aca-mcp", "app-insights"}
 # SPEC § 11c selector whose knowledge base the official `foundry-iq` skill owns;
 # generate_only ships scripts/foundry_iq_setup.py for it.
 FOUNDRY_IQ_MODULE = "foundry-iq-index"
-# threadlight-workspace-ui runnable `chat` shape, copied only for a SPEC § 8 web channel (D3).
+# threadlight-workspace-ui runnable `chat` shape, copied only for a SPEC § 8 web channel (D3), or as the
+# declared default of a demo sandbox whose SPEC § 8 names no channel (v6 item 1).
 CHAT_SHAPE = DEPLOY.parent / "threadlight-workspace-ui" / "references" / "shapes" / "chat"
 CHAT_FILES = ("app.py", "static/index.html", "static/app.js", "static/app.css", "requirements.txt",
               "requirements.lock", "Dockerfile")
 WEB_CHANNEL = re.compile(r"\b(web|browser|website|web ?app|webapp|web ?page|workspace)\b", re.I)
+DEMO_DEFAULT_CHANNEL = "web chat page (declared default for `deployment_target: demo-sandbox`)"
 # Distribution -> import names where they differ (conservative; anything not
 # listed imports under its normalized distribution name).
 DIST_IMPORTS = {
@@ -719,11 +721,17 @@ GROUNDING_MODULES = {"ai-search", FOUNDRY_IQ_MODULE}
 TEMPLATE_INCIDENT_OWNER = "oncall@customer.com"
 
 
-def full_mode(spec: str) -> bool:
-    """SPEC § 11f filled in (threadlight-design Full mode): a concrete ``deployment_target``."""
+def deployment_target(spec: str) -> str | None:
+    """SPEC § 11f ``deployment_target`` when it names a concrete target."""
     m = re.search(r"^#{2,3}\s+11f\b[^\n]*\n(.*?)(?=^#{1,2}\s|\Z)", spec, re.M | re.S)
     target = re.search(r"^\s*deployment_target:[ \t]*([^\n#]*)", m.group(1), re.M) if m else None
-    return bool(target) and target.group(1).strip().strip("`'\"") in DEPLOYMENT_TARGETS
+    value = target.group(1).strip().strip("`'\"") if target else ""
+    return value if value in DEPLOYMENT_TARGETS else None
+
+
+def full_mode(spec: str) -> bool:
+    """SPEC § 11f filled in (threadlight-design Full mode): a concrete ``deployment_target``."""
+    return deployment_target(spec) is not None
 
 
 def incident_owner(spec: str) -> str | None:
@@ -735,22 +743,42 @@ def incident_owner(spec: str) -> str | None:
     return value
 
 
+def _workspace_shape_none(spec: str) -> bool:
+    shape = re.search(r"^\s*[-*]\s*\*{0,2}Workspace shape\*{0,2}\s*:\s*`?([\w-]+)", spec, re.M)
+    return bool(shape) and shape.group(1).lower() == "none"
+
+
+def declared_channels(spec: str) -> list[str]:
+    """Every SPEC § 8 ``Channel`` value, template placeholders (``[How ...]``) excluded."""
+    m = re.search(r"^#{2,3}\s+8\.[^\n]*\n(.*?)(?=^#{1,2}\s|\Z)", spec, re.M | re.S)
+    if not m:
+        return []
+    values = re.findall(r"^\s*[-*]\s*\*{0,2}Channel\*{0,2}\s*:\s*(.+)$", m.group(1), re.M)
+    return [v.strip() for v in values if v.strip() and not v.strip().startswith("[")]
+
+
 def web_channel(spec: str) -> str | None:
     """The first SPEC § 8 ``Channel`` naming a web surface, unless § 8b sets the workspace shape to none.
 
     Voice, Teams/Microsoft 365, email and API-only channels return None: the
-    workspace is generated only for a declared web channel, never by default.
+    workspace is generated only for a declared web channel or the demo default
+    below, never otherwise.
     """
-    m = re.search(r"^#{2,3}\s+8\.[^\n]*\n(.*?)(?=^#{1,2}\s|\Z)", spec, re.M | re.S)
-    if not m:
+    if _workspace_shape_none(spec):
         return None
-    shape = re.search(r"^\s*[-*]\s*\*{0,2}Workspace shape\*{0,2}\s*:\s*`?([\w-]+)", spec, re.M)
-    if shape and shape.group(1).lower() == "none":
+    return next((value for value in declared_channels(spec) if WEB_CHANNEL.search(value)), None)
+
+
+def demo_default_channel(spec: str) -> str | None:
+    """The web chat as the declared default of a demo sandbox (v6 item 1).
+
+    Only when SPEC § 11f says ``deployment_target: demo-sandbox``, § 8 declares
+    no channel and § 8b does not set the workspace shape to none. A declared
+    voice, Teams/Microsoft 365, email or API-only channel always wins (D3).
+    """
+    if _workspace_shape_none(spec) or declared_channels(spec) or deployment_target(spec) != "demo-sandbox":
         return None
-    for value in re.findall(r"^\s*[-*]\s*\*{0,2}Channel\*{0,2}\s*:\s*(.+)$", m.group(1), re.M):
-        if WEB_CHANNEL.search(value):
-            return value.strip()
-    return None
+    return DEMO_DEFAULT_CHANNEL
 
 
 def _is_type_checking(test: ast.expr) -> bool:
@@ -973,7 +1001,7 @@ _PRIVATE_POSTPROVISION = ("      run: sh hooks/postprovision.sh\n",
 
 
 _WORKSPACE_SERVICE = (
-    "  # Chat workspace (threadlight-workspace-ui `chat` shape): SPEC § 8 declares a web channel.\n"
+    "  # Chat workspace (threadlight-workspace-ui `chat` shape): SPEC § 8 web channel or the demo-sandbox default.\n"
     "  workspace:\n    host: containerapp\n    resourceName: ${WORKSPACE_CONTAINER_APP_NAME}\n"
     "    project: .\n    language: docker\n    docker:\n      path: src/workspace/Dockerfile\n"
     "      context: .\n      remoteBuild: true\n\n"
@@ -1123,7 +1151,16 @@ def _workspace_bicep(agent: str, private: bool) -> str:
             "output WORKSPACE_CONTAINER_APP_NAME string = workspace.outputs.name\n")
 
 
-def _workspace_outputs(agent: str, description: str, scenarios_: list[dict[str, Any]], private: bool) -> dict[str, str]:
+def _channel_reason(channel: str) -> str:
+    if channel == DEMO_DEFAULT_CHANNEL:
+        return ("the web chat is the declared default of a demo sandbox (SPEC § 11f `deployment_target: "
+                "demo-sandbox`, no SPEC § 8 channel; declare another channel in SPEC § 8, or set § 8b "
+                "`Workspace shape: none`, to drop it)")
+    return f"SPEC § 8 declares a web channel ({channel})"
+
+
+def _workspace_outputs(agent: str, description: str, scenarios_: list[dict[str, Any]], private: bool,
+                       channel: str = "") -> dict[str, str]:
     out = {f"src/workspace/{rel}": (CHAT_SHAPE / rel).read_text(encoding="utf-8") for rel in CHAT_FILES}
     out["infra/modules/workspace.bicep"] = (CHAT_SHAPE / "workspace.bicep").read_text(encoding="utf-8")
     config = json.loads((CHAT_SHAPE / "static" / "config.json").read_text(encoding="utf-8"))
@@ -1136,7 +1173,7 @@ def _workspace_outputs(agent: str, description: str, scenarios_: list[dict[str, 
     out["src/workspace/static/config.json"] = json.dumps(config, indent=2) + "\n"
     out["src/workspace/README.md"] = (
         f"# Chat workspace\n\n<!-- {MARKER} -->\n\nCopied from the threadlight-workspace-ui `chat` runnable "
-        "reference because SPEC § 8 declares a web channel. A thin FastAPI proxy to the hosted agent plus a static "
+        f"reference because {_channel_reason(channel)}. A thin FastAPI proxy to the hosted agent plus a static "
         "chat page; no agent loop runs here. Contract and reachability: the shape's README in threadlight-workspace-ui "
         "(`references/shapes/chat/README.md`).\n")
     return out
@@ -1150,7 +1187,11 @@ def _workspace_row(channel: str, private: bool) -> str:
              "(`azd env set THREADLIGHT_WORKSPACE_ALLOWED_CIDRS \"<your public IP>/32\"` before `azd provision`; "
              "empty: not reachable from outside the environment). Add Container Apps authentication before "
              "sharing it more widely")
-    return (f"| Chat workspace (SPEC § 8 channel: {channel.replace('|', '/')}) | generated, not deployed | "
+    reason = ("" if channel != DEMO_DEFAULT_CHANNEL else
+              "SPEC § 8 declares no channel and SPEC § 11f sets `deployment_target: demo-sandbox`, so the web chat "
+              "is a declared default: declare another channel in SPEC § 8 or set § 8b `Workspace shape: none` to "
+              "drop it. ")
+    return (f"| Chat workspace (SPEC § 8 channel: {channel.replace('|', '/')}) | generated, not deployed | {reason}"
             "`src/workspace/` (threadlight-workspace-ui `chat`: FastAPI proxy to the hosted agent, static page, "
             "hashed lock with `aiohttp`) and `infra/modules/workspace.bicep` (own identity: AcrPull, Foundry User "
             f"on the project). `azd up` deploys it; {reach}. |\n")
@@ -1340,7 +1381,7 @@ Add Container Apps authentication before sharing it more widely.
     return f"""
 ## Chat workspace
 
-SPEC § 8 declares a web channel ({channel}), so `src/workspace/` holds the
+{_channel_reason(channel)[:1].upper() + _channel_reason(channel)[1:]}, so `src/workspace/` holds the
 threadlight-workspace-ui `chat` shape: a static chat page and a thin FastAPI proxy
 that calls the hosted agent with the workspace's own managed identity (Foundry
 User on the project, AcrPull on the registry). No agent loop runs there. `azd up`
@@ -1349,6 +1390,64 @@ deploys only the workspace (the agent grant in `hooks/postdeploy.sh` is then
 skipped).
 
 {reach}"""
+
+
+def _demo_md(agent: str, question: str | None, private: bool) -> str:
+    """DEPLOY.md "How to demo it": the URL to open, one question, the warm-up and what to show (v6 item 1)."""
+    ask = f"> {question}" if question else "> (a question from `tests/killer-prompts.md` or `evals/eval_dataset.jsonl`)"
+    if private:
+        return f"""
+## How to demo it
+
+The chat page runs on the internal Container Apps environment, so open it from
+inside the VNet through the access path in SPEC § 11f `demo_access_path`
+(for example the jumpbox browser); the laptop reaches nothing there.
+
+1. 15 minutes before: warm the MCP server (`azd env set MCP_MIN_REPLICAS 1 &&
+   azd provision` from the laptop) and ask the question below once with
+   `python scripts/private/vnet_run.py run 'azd ai agent invoke {agent} "<question>"'`.
+2. Get the URL with `azd env get-value WORKSPACE_FQDN` and open `https://<fqdn>/`
+   in the browser inside the VNet.
+3. Ask:
+
+   {ask}
+
+4. Show the answer and its sources: the documents and clauses it cites. An
+   answer without sources usually means a cold MCP server; ask again after the
+   warm-up.
+5. After the demo: `azd env set MCP_MIN_REPLICAS 0 && azd provision`.
+"""
+    return f"""
+## How to demo it
+
+1. Allow your laptop. The chat page has no sign-in: only the IP addresses in the
+   allow-list reach it. Set it to your laptop's public IP, then provision:
+
+   ```sh
+   azd env set THREADLIGHT_WORKSPACE_ALLOWED_CIDRS "<your laptop public IP>/32"
+   azd provision
+   ```
+
+   On another network (customer Wi-Fi, VPN, hotspot) your public IP changes:
+   set it again and run `azd provision` before the demo.
+2. 15 minutes before: warm the MCP server and ask the question below once
+   (see *Before each live demo* above):
+
+   ```sh
+   azd env set MCP_MIN_REPLICAS 1 && azd provision
+   azd ai agent invoke {agent} "<question>"
+   ```
+
+3. Open the URL printed by `echo "https://$(azd env get-value WORKSPACE_FQDN)/"`.
+4. Ask:
+
+   {ask}
+
+5. Show the answer and its sources: the documents and clauses it cites. An
+   answer without sources usually means a cold MCP server; ask again after the
+   warm-up.
+6. After the demo: `azd env set MCP_MIN_REPLICAS 0 && azd provision`.
+"""
 
 
 def _voice_deploy_md(agent: str, voice: dict[str, str]) -> str:
@@ -1415,7 +1514,7 @@ def render_deploy_md(project: str, agent: str, plan: list[dict[str, Any]], unpro
                      adopted: bool = False, governance: dict[str, Any] | None = None,
                      recommend_only: bool = False, voice: dict[str, str] | None = None,
                      gateway_write: str | None = None, private_gateway: str | None = None,
-                     workspace_channel: str | None = None) -> str:
+                     workspace_channel: str | None = None, demo_question: str | None = None) -> str:
     tool_list = ", ".join(f"`{t['name']}`" for t in plan)
     notes = ""
     if gateway_write:
@@ -1542,7 +1641,8 @@ python <threadlight-skills>/skills/_shared/foundry_package.py --workspace .
 
 Exit 3 (`INCOMPLETE`) is expected until the agent id, trace id and a passing
 eval run are recorded.
-""" + (_workspace_deploy_md(workspace_channel, private_gateway is not None) if workspace_channel else "") + (
+""" + (_workspace_deploy_md(workspace_channel, private_gateway is not None) + _demo_md(
+        agent, demo_question, private_gateway is not None) if workspace_channel else "") + (
         _private_deploy_md(project, agent, private_gateway) if private_gateway else "") + (
         _voice_deploy_md(agent, voice) if voice else "") + (
         _voice_governed_md(agent, gateway_write) if voice and gateway_write else "")
@@ -1988,7 +2088,7 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
                       + (_AUTOPILOT_ROW if autopilot_on else "")
                       + (_governed_write_row(gateway_write) if gateway_write else ""))
     foundry_iq = FOUNDRY_IQ_MODULE in selected
-    channel = None if harness else web_channel(spec)
+    channel = None if harness else (web_channel(spec) or demo_default_channel(spec))
     workspace_dir = project_dir / "src" / "workspace"
     own_workspace = workspace_dir.is_dir() and any(workspace_dir.iterdir()) and MARKER not in (
         (workspace_dir / "README.md").read_text(encoding="utf-8", errors="replace")
@@ -2126,12 +2226,13 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
                                       recommend_only=recommends_only,
                                       governance=governance, voice=voice, gateway_write=gateway_write,
                                       private_gateway=gateway if private else None,
-                                      workspace_channel=channel if workspace else None),
+                                      workspace_channel=channel if workspace else None,
+                                      demo_question=next((str(s["query"]) for s in scen if s.get("query")), None)),
     }
     if private:
         text_outputs.update(_private_outputs())
     if workspace:
-        text_outputs.update(_workspace_outputs(agent, description, scen, private))
+        text_outputs.update(_workspace_outputs(agent, description, scen, private, channel))
     if foundry_iq:
         text_outputs["scripts/foundry_iq_setup.py"] = (GEN / "templates" / "foundry_iq_setup.py.tmpl").read_text(
             encoding="utf-8").replace("__PROJECT_NAME__", project)

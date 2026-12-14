@@ -7,6 +7,35 @@ field.
 
 ## [Unreleased]
 
+### 2.86.0: demo chat by default for a demo sandbox, customer context from Work IQ first
+
+- **Why.** In the December field test the Agentic Loop plugin gave the SE a
+  page to open and ask questions in about 1h40; Threadlight Fast-PoC took
+  about 3h00 and had no UI. The chat was generated only when SPEC § 8 named
+  a web channel, and no Threadlight skill used Work IQ.
+- **Demo default** (`threadlight-design` 1.17.0, `threadlight-deploy`
+  1.12.0, `threadlight-workspace-ui` 1.3.0). For a demo sandbox
+  (§ 11f `deployment_target: demo-sandbox`, or Fast-PoC) whose § 8 names no
+  channel, design writes a web chat in § 8 as a declared default; generate-only
+  applies the same default when § 11f says `demo-sandbox` and § 8 names no
+  channel. A declared voice, Teams/Microsoft 365, email or API-only channel,
+  or § 8b `Workspace shape: none`, still means no workspace (D3). DEPLOY.md
+  gains *How to demo it*: laptop IP in the allow-list, warm-up, URL
+  (`WORKSPACE_FQDN`), one example question, what to show (answer and
+  sources). The chat keeps the IP allow-list; no Entra sign-in is added.
+- **Customer context** (`threadlight-design` Step 1a). When the brief names a
+  customer or a process, design queries the `workiq` MCP server for meetings,
+  mails, chats and documents, shows each finding with its source type for
+  confirmation, never copies confidential content, personal data or secrets,
+  and continues when Work IQ is unavailable or needs consent. It then asks only
+  what changes the build and reports per run in the SPEC § 13 *Customer context
+  report* (from Work IQ / asked / defaulted). Opt-out: "skip Work IQ" or
+  `customer_context.workiq: skip`.
+- **Auto entry** (`threadlight-auto` 1.6.0). A one-sentence demo brief goes to
+  design as it is; the structured override gains optional `mode`, `channel`,
+  `network`, `gateway` and `workiq`; the closing report gives the demo URL and
+  the customer context report.
+
 ### 2.85.1: patched aiohttp in the chat workspace shape
 
 - **Why.** 2.85.0 added `aiohttp` to the chat workspace image (A5, needed by

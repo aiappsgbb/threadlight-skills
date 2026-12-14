@@ -41,8 +41,10 @@ holds a token.
 
 ## When to use it
 
-Generate-only ships this shape **only** when SPEC § 8 declares a web channel.
-A voice channel uses the existing Hosted Voice front-end (`voice_frontend:
+Generate-only ships this shape **only** when SPEC § 8 declares a web channel,
+or as the declared default when SPEC § 11f sets `deployment_target:
+demo-sandbox` and § 8 declares no channel (threadlight-design writes that
+default into § 8, where the SE can change it). A voice channel uses the existing Hosted Voice front-end (`voice_frontend:
 hosted-voice`); Teams, Microsoft 365 or API-only channels get no workspace. The
 workspace is never mandatory. It has no HITL panels: it serves conversational
 read-only or recommend-only pilots. When SPEC § 8 declares approval gates, use

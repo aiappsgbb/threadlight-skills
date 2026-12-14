@@ -16,7 +16,7 @@ description: >
   DO NOT USE FOR: running existing skills, executing code, deploying (use threadlight-deploy),
   general Q&A, internal Microsoft tooling automation, generic chatbot prototyping.
 metadata:
-  version: "1.16.0"
+  version: "1.17.0"
 ---
 
 # Threadlight Design
@@ -187,6 +187,28 @@ the user one triage question, naming the signal you detected — for example:
 force Fast-PoC, in which case the silent-default § 12 callout (see Step 3)
 still applies. This one triage question is the difference between a credible
 pilot and a demo that collapses under the first SME question.
+
+#### Demo brief defaults (one sentence in, a demo link out)
+
+A brief such as *"Tomorrow I'm showing HR an assistant on our 5 policies; I want
+to open it from my laptop and see the sources"* names no skill, flag or profile,
+and it does not need to. When the pilot is a demo sandbox (SPEC § 11f
+`deployment_target: demo-sandbox`, from Step 1.5 item 6, or Fast-PoC, whose
+deployment posture defaults to `demo-sandbox`), apply these defaults for every
+choice the brief leaves open. Each one is only a default: write it where the SE
+can change it and list it under *Defaulted* in the SPEC § 13 Customer context
+report.
+
+| Choice | Demo default | What the brief or the SE can choose instead |
+|---|---|---|
+| Channel | When SPEC § 8 names no channel, add one interaction whose `Channel` is `web chat page (declared default for deployment_target: demo-sandbox; change it here)`. `threadlight-deploy` generate-only then ships the chat workspace and a DEPLOY.md *How to demo it* section | A voice, Teams/Microsoft 365, email or API-only channel declared in § 8, or § 8b `Workspace shape: none` for no UI: no workspace (the workspace is never mandatory) |
+| Network | Public endpoints (`threadlight-deploy` `--profile fast-poc`, its default). The chat page has no sign-in: its ingress is the IP allow-list, set to the SE's laptop IP | § 11f `networking: private-required` (`--profile private`) only when the brief asks for a private network |
+| Data | Synthetic sample data (§ 11d) and `specs/knowledge/` documents written for the demo | A real source named in the brief, recorded in § 5 / § 7 |
+| Model path | Direct to the Foundry project, no gateway (§ 11b off) | Citadel or another AI gateway only when the brief asks for it (§ 11b, Citadel model-path gate) |
+
+Do not ask the SE to confirm each default one by one: show them once, in the
+Step 3 confirmation (Full) or the closing summary (Fast-PoC), as part of the
+Customer context report.
 
 ### Fast-PoC Minimum Baseline
 
@@ -603,6 +625,46 @@ discovery works independently. Primers just save a few questions for well-known 
 
 Available primers are samples; the team can add more over time. See `references/domains/README.md`.
 
+### Step 1a: Customer context from Work IQ (before the interview, both modes)
+
+**Goal**: learn what the customer has already said before asking the SE. Runs
+in Full and Fast-PoC mode, right after Step 1, whenever the brief names a
+customer or a process.
+
+1. **Opt-out first.** Skip this step when the SE says "skip Work IQ" (or
+   "no Work IQ"), when SPEC § 13 already has `customer_context.workiq: skip`,
+   or when threadlight-auto passes `workiq: skip`. Record
+   `status: skipped-by-request` and go to step 4. A brief that names neither a
+   customer nor a process gets `status: not-applicable`.
+2. **Query the `workiq` MCP server** (Microsoft 365 Copilot data the SE can
+   already see) for meetings, mails, chats and documents about the customer or
+   process. Ask for: the business process, its users, the systems involved,
+   constraints (regulatory, security, timing), the data available and the
+   success criteria. Keep each question narrow and name the customer and process
+   in it.
+3. **Show what was found and ask the SE to confirm it**, one row per finding:
+   the fact as a short paraphrase, its source type (meeting, mail, chat or
+   document) and what it changes in the SPEC. The SE confirms, corrects or drops
+   each row in one answer; only confirmed rows reach the SPEC.
+   - Never copy confidential content, personal data or secrets into the
+     workspace: no verbatim quotes, no names, mail addresses or phone numbers of
+     individuals (use the role), no prices or terms marked confidential, no keys,
+     passwords or connection strings. Paraphrase the business fact; if it cannot
+     be stated without them, leave it out.
+   - If Work IQ is unavailable (no `workiq` server, sign-in or tenant error) or
+     needs consent, say so in one line, record `status: unavailable` or
+     `status: consent-needed`, and continue with the brief alone. Never stop the
+     design for it.
+4. **Ask only what is still missing**: the questions whose answer changes what
+   gets built (tools, data, channel, network, actions, success criteria) and
+   that neither the brief nor a confirmed finding answers. Ask them in one batch.
+   For everything else apply the defaults (including the *Demo brief defaults*
+   above) and list the defaults chosen.
+5. **Report it** in the SPEC § 13 *Customer context report*: the Work IQ
+   status, what came from Work IQ (with source type and confirmation), what was
+   asked and what was defaulted. Show the same three lists to the SE at the end
+   of the run. Step 1.5 and Step 2 do not re-ask anything this step settled.
+
 ### Step 1.5: Audience & Presentation Context (Full mode only — ask-once round)
 
 **Goal**: collect the audience-, brand-, and posture-context that today's
@@ -691,6 +753,9 @@ defaulted items as one compact table before writing artefacts — see the
 Reference: `references/process-traits.md`
 
 #### Core Questions (always ask):
+
+> Skip a core question already answered by the brief or by a confirmed
+> Step 1a finding; ask it only when its answer changes what gets built.
 
 1. **Who's involved?** (Participants)
    - End users / customers

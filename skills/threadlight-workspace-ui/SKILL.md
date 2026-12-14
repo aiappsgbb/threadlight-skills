@@ -13,7 +13,7 @@ description: >
   Teams Adaptive Cards (use threadlight-hitl-patterns), real-time chat UI,
   framework-specific scaffolds (we ship pattern, not framework).
 metadata:
-  version: "1.2.1"
+  version: "1.3.0"
 ---
 
 # Threadlight Workspace UI
@@ -206,8 +206,10 @@ panels wired in, a `pending_approval` card that shows the
 hosted agent's Invocations endpoint, a static chat page and a hashed
 `requirements.lock` that includes `aiohttp` (see
 `references/shapes/chat/README.md`). `threadlight-deploy` generate-only
-copies it only when SPEC § 8 declares a web channel; voice uses the Hosted
-Voice front-end, Teams/Microsoft 365 or API-only channels get no workspace.
+copies it only when SPEC § 8 declares a web channel, or as the declared
+default when SPEC § 11f sets `deployment_target: demo-sandbox` and § 8
+declares no channel; voice uses the Hosted Voice front-end, Teams/Microsoft
+365, email or API-only channels get no workspace.
 The workspace is never mandatory. The other shapes have no template in this
 skill; Step 2 defines how to generate them and how to report that.
 
