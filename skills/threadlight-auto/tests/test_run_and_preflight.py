@@ -374,3 +374,37 @@ def test_skill_documents_the_run_loop_and_the_preflight():
                    "--retry-stage", "references/preflight.py", "THREADLIGHT_ACA_CAPACITY_PROBE",
                    "PIP_INDEX_URL", "keep calling"):
         assert marker in flat, marker
+
+
+# --- v6 item 6: the Lifecycle Canvas follows the run --------------------------
+
+def test_run_block_carries_a_clean_demo_url_for_the_canvas(tmp_path, monkeypatch, capsys):
+    deployed(tmp_path)
+    skip_all_but(monkeypatch)
+    seed_foundry_package(tmp_path)
+    run(tmp_path, capsys)
+    block = next_json(tmp_path)["run"]
+    assert block["demo_url"] == "https://chat.example.azurecontainerapps.io/"
+    assert block["demo_private"] is False
+
+
+def test_private_demo_url_stays_clean_and_is_flagged(tmp_path, monkeypatch, capsys):
+    deployed(tmp_path)
+    (tmp_path / "scripts" / "private").mkdir(parents=True)
+    skip_all_but(monkeypatch)
+    seed_foundry_package(tmp_path)
+    _, line, _ = run(tmp_path, capsys)
+    block = next_json(tmp_path)["run"]
+    assert block["demo_url"] == "https://chat.example.azurecontainerapps.io/" and block["demo_private"] is True
+    assert "private network" in line
+
+
+@pytest.mark.parametrize("fqdn", ['evil.example/"><script>', "http://chat.example", "chat example", "-bad.example",
+                                  "user@chat.example"])
+def test_a_malformed_workspace_fqdn_is_never_a_demo_link(tmp_path, monkeypatch, capsys, fqdn):
+    deployed(tmp_path, workspace_fqdn=fqdn)
+    skip_all_but(monkeypatch)
+    seed_foundry_package(tmp_path)
+    _, line, _ = run(tmp_path, capsys)
+    block = next_json(tmp_path)["run"]
+    assert "demo:" not in line and block["demo"] is None and block["demo_url"] is None

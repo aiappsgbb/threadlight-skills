@@ -40,6 +40,9 @@ test("loopback server protects APIs while serving static Canvas assets", async (
       index.headers.get("content-security-policy"),
       /default-src 'self'/,
     );
+    // The page URL carries the capability token: an outbound link (Open the
+    // demo) must never send it as a Referer.
+    assert.equal(index.headers.get("referrer-policy"), "no-referrer");
     assert.match(await index.text(), /Canvas/);
 
     const intent = { type: "prepare_handoff" };

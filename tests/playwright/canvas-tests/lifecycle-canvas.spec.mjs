@@ -6,6 +6,8 @@ const PORT = Number(process.env.CANVAS_FIXTURE_PORT ?? 4187);
 const EMPTY = `http://127.0.0.1:${PORT + 1}/${TOKEN}`;
 const MISSING_PLAN = `http://127.0.0.1:${PORT + 2}/${TOKEN}`;
 const STALE_PLAN = `http://127.0.0.1:${PORT + 3}/${TOKEN}`;
+const RUNNING = `http://127.0.0.1:${PORT + 4}/${TOKEN}`;
+const INSECURE_DEMO = `http://127.0.0.1:${PORT + 5}/${TOKEN}`;
 
 async function intentRequests(page) {
   const sent = [];
@@ -155,6 +157,11 @@ test.describe("pilot with a computed plan", () => {
     expect(await severeAxeViolations(page)).toEqual([]);
   });
 
+  test("without a run block there is no live run and no Open the demo", async ({ page }) => {
+    await expect(page.locator(".run-live")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Open the demo/ })).toHaveCount(0);
+  });
+
   test("does not overflow the side panel", async ({ page }) => {
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -199,5 +206,31 @@ test.describe("plan not computed or out of date", () => {
     );
     await expect(page.getByRole("button", { name: "Refresh the plan" })).toBeVisible();
     await expect(page.getByText("Shown from the last plan; refresh it to be sure.")).toBeVisible();
+  });
+});
+
+test.describe("following orchestrator --run", () => {
+  test("shows what runs now, the first-answer time and Open the demo", async ({ page }) => {
+    const sent = await intentRequests(page);
+    await page.goto(RUNNING);
+    const run = page.locator("section.now .run-live");
+    await expect(run).toContainText("Running now:");
+    await expect(run).toContainText("threadlight-safe-check");
+    await expect(run).toContainText("First answer after 12m 05s");
+    const demo = page.getByRole("link", { name: /Open the demo/ });
+    await expect(demo).toHaveAttribute("href", "https://chat.example.azurecontainerapps.io/");
+    await expect(demo).toHaveAttribute("target", "_blank");
+    await expect(demo).toHaveAttribute("rel", /noopener/);
+    await expect(demo).toHaveAttribute("rel", /noreferrer/);
+    await expect(page.locator("section.now button.primary")).toHaveCount(1);
+    expect(sent).toHaveLength(0);
+    expect(await severeAxeViolations(page)).toEqual([]);
+  });
+
+  test("a non-https demo URL is refused", async ({ page }) => {
+    await page.goto(INSECURE_DEMO);
+    await expect(page.locator("section.now .run-live")).toContainText("Running now:");
+    await expect(page.getByRole("link", { name: /Open the demo/ })).toHaveCount(0);
+    await expect(page.locator('a[href^="http:"]')).toHaveCount(0);
   });
 });

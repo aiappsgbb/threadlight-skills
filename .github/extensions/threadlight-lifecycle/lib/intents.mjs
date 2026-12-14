@@ -9,6 +9,9 @@ const STAGES = new Set(Object.keys(STAGE_CATALOG));
 const ORCHESTRATOR_COMMAND =
   "python <threadlight-skills>/skills/threadlight-auto/references/orchestrator.py --workspace . --commit";
 
+const RUN_COMMAND =
+  "python <threadlight-skills>/skills/threadlight-auto/references/orchestrator.py --workspace . --run";
+
 // Allowlist of invocable skills, sourced from the registry so a Canvas can
 // never name a skill the lifecycle does not define.
 const SKILL_IDS = new Set(SKILL_REGISTRY.map((definition) => definition.id));
@@ -212,7 +215,7 @@ function manualSkillInstruction(intent) {
 }
 
 function refreshPlanInstruction() {
-  return `Recompute the Threadlight pilot plan for this workspace by running \`${ORCHESTRATOR_COMMAND}\` (resolve <threadlight-skills> to the installed plugin path). It reads workspace files and writes .threadlight/auto-next.json; it does not deploy or call Azure. Show the command in chat and run it only after the user confirms.`;
+  return `Recompute the Threadlight pilot plan for this workspace by running \`${ORCHESTRATOR_COMMAND}\` (resolve <threadlight-skills> to the installed plugin path). It reads workspace files and writes .threadlight/auto-next.json; it does not deploy or call Azure. If .threadlight/auto-next.json has a \`run\` block (an \`orchestrator.py --run\` loop is in progress), call \`${RUN_COMMAND}\` again instead, so the run keeps its status. Show the command in chat and run it only after the user confirms.`;
 }
 
 function advancePlanInstruction(intent) {

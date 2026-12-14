@@ -2176,12 +2176,23 @@ def _preflight_module():
     return sys.modules[name]
 
 
-def demo_url(workspace: Path) -> str | None:
+# A DNS host name only: no scheme, port, path, credentials or spaces, so the demo
+# link written to auto-next.json is always a plain https URL (the Canvas checks it again).
+_FQDN = re.compile(r"(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+                   r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+")
+
+
+def demo_link(workspace: Path) -> tuple[str | None, bool]:
+    """The chat page URL from the azd env `WORKSPACE_FQDN`, and whether it is private."""
     fqdn = _preflight_module().azd_env(workspace).get("WORKSPACE_FQDN", "").strip()
-    if not fqdn:
-        return None
-    url = f"https://{fqdn}/"
-    if (workspace / "scripts" / "private").is_dir():
+    if not _FQDN.fullmatch(fqdn):
+        return None, False
+    return f"https://{fqdn}/", (workspace / "scripts" / "private").is_dir()
+
+
+def demo_url(workspace: Path) -> str | None:
+    url, private = demo_link(workspace)
+    if url and private:
         url += " (private network: open it from the VNet, see DEPLOY.md)"
     return url
 
@@ -2337,13 +2348,17 @@ def record_timing(workspace: Path, report: dict[str, Any], run: dict[str, Any], 
 
 def _finish(workspace: Path, report: dict[str, Any], run: dict[str, Any]) -> dict[str, Any]:
     run["demo"] = demo_url(workspace)
+    run["demo_url"], run["demo_private"] = demo_link(workspace)
     run["timing"] = record_timing(workspace, report, run, first_answer=run.pop("_first_answer", None),
                                   probes=run.pop("_probes", None))
     run["line"] = status_line(run)
     run["updated_at"] = datetime.now(timezone.utc).isoformat()
     next_path = workspace / DEFAULT_NEXT_PATH
     next_path.parent.mkdir(parents=True, exist_ok=True)
-    next_path.write_text(json.dumps({**report, "run": run}, indent=2) + "\n", encoding="utf-8")
+    # Replaced in one rename: the Lifecycle Canvas watches this file and must never read half of it.
+    partial = next_path.with_name(f".{next_path.name}.tmp")
+    partial.write_text(json.dumps({**report, "run": run}, indent=2) + "\n", encoding="utf-8")
+    os.replace(partial, next_path)
     return run
 
 

@@ -205,6 +205,8 @@ test("refresh_plan carries no fields and asks chat to recompute the plan", async
     /skills\/threadlight-auto\/references\/orchestrator\.py --workspace \. --commit/,
   );
   assert.match(sent[0].prompt, /\.threadlight\/auto-next\.json/);
+  // A --run loop in progress is continued with --run, so its run block survives.
+  assert.match(sent[0].prompt, /has a `run` block.*call `[^`]*--workspace \. --run` again instead/);
   assert.match(sent[0].prompt, /after the user confirms/);
   assert.match(sent[0].prompt, /Explain the proposed next action in chat/);
 });

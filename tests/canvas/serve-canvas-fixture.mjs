@@ -5,8 +5,10 @@
 //   +1  empty workspace (no SPEC)
 //   +2  example without a plan (never computed)
 //   +3  example whose plan is out of date (SPEC changed after the plan)
+//   +4  example with a current plan and an orchestrator --run block (https demo link)
+//   +5  same, but the run block's demo URL is not https (must be refused)
 import { readdirSync, rmSync } from "node:fs";
-import { mkdir, rm, utimes } from "node:fs/promises";
+import { mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,7 +44,7 @@ async function serve(port, root) {
   return server;
 }
 
-// CANVAS_FIXTURE_PORT moves all four servers (default 4187..4190), so a run
+// CANVAS_FIXTURE_PORT moves all six servers (default 4187..4192), so a run
 // never reuses a fixture server someone else left running on the defaults.
 const BASE_PORT = Number(process.env.CANVAS_FIXTURE_PORT ?? 4187);
 
@@ -70,11 +72,40 @@ if (hasPython) {
   await utimes(path.join(stale.workspace, "specs/SPEC.md"), later, later);
 }
 
+// The run block as orchestrator.py --run writes it (v6 item 6).
+async function withRunBlock(name, demoUrl) {
+  const copy = await copyExampleWorkspace(name);
+  cleanups.push(copy.cleanup);
+  if (hasPython) {
+    runOrchestrator(copy.workspace, { commit: true });
+    const file = path.join(copy.workspace, ".threadlight/auto-next.json");
+    const plan = JSON.parse(await readFile(file, "utf8"));
+    plan.run = {
+      status: "waiting",
+      stage: "safe_check",
+      skill: "threadlight-safe-check",
+      do: "phase=post-deploy; writes tests/postdeploy-manifest.json",
+      next_step: "threadlight-safe-check: phase=post-deploy; then call --run again",
+      demo: demoUrl,
+      demo_url: demoUrl,
+      demo_private: false,
+      timing: { time_to_first_answer_seconds: 725 },
+    };
+    await writeFile(file, `${JSON.stringify(plan, null, 2)}\n`);
+  }
+  return copy.workspace;
+}
+
+const running = await withRunBlock("fixture-run", "https://chat.example.azurecontainerapps.io/");
+const insecure = await withRunBlock("fixture-run-http", "http://chat.example.azurecontainerapps.io/");
+
 const servers = [
   await serve(BASE_PORT + 0, current.workspace),
   await serve(BASE_PORT + 1, emptyRoot),
   await serve(BASE_PORT + 2, missing.workspace),
   await serve(BASE_PORT + 3, stale.workspace),
+  await serve(BASE_PORT + 4, running),
+  await serve(BASE_PORT + 5, insecure),
 ];
 
 async function shutdown() {

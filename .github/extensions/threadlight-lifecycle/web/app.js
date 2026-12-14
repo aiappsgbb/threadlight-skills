@@ -154,6 +154,57 @@ function renderEmpty() {
   </section>`;
 }
 
+function duration(seconds) {
+  const total = Math.round(seconds);
+  const minutes = Math.floor(total / 60);
+  if (minutes >= 60) {
+    return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+  }
+  return `${minutes}m ${String(total % 60).padStart(2, "0")}s`;
+}
+
+// Defense in depth: the projector already accepts only plain https URLs.
+function demoHref(demo) {
+  try {
+    const url = new URL(demo?.url ?? "");
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderRun(run, nowBlocker) {
+  if (!run) {
+    return "";
+  }
+  const where = run.stageTitle ? `<strong>${escapeHtml(run.stageTitle)}</strong>` : "the next step";
+  const skill = run.skill ? ` · <code>${escapeHtml(run.skill)}</code>` : "";
+  let line;
+  if (run.status === "waiting") {
+    line = `<p class="run-now">${icon("current")}<span>Running now: ${where}${skill}</span></p>${
+      run.detail ? `<p class="run-detail">${escapeHtml(run.detail)}</p>` : ""
+    }`;
+  } else if (run.status === "blocked") {
+    const fix = run.blocker && run.blocker !== nowBlocker ? `: ${escapeHtml(run.blocker)}` : "";
+    line = `<p class="run-now run-blocked">${icon("failed")}<span>Run stopped at ${where}${fix}</span></p>`;
+  } else {
+    line = `<p class="run-now">${icon("done")}<span>Run finished</span></p>`;
+  }
+  const first =
+    run.firstAnswerSeconds !== null && run.firstAnswerSeconds !== undefined
+      ? `<p class="run-first">First answer after ${escapeHtml(duration(run.firstAnswerSeconds))}</p>`
+      : "";
+  const href = demoHref(run.demo);
+  const demo = href
+    ? `<p class="run-demo"><a class="demo-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">Open the demo<span class="visually-hidden"> (opens in a new window)</span></a><span class="demo-host">${escapeHtml(new URL(href).host)}</span></p>${
+        run.demo.private
+          ? `<p class="run-detail">Private network: open it from inside the VNet (see DEPLOY.md).</p>`
+          : ""
+      }`
+    : "";
+  return `<div class="run-live" role="group" aria-label="Live run">${line}${first}${demo}</div>`;
+}
+
 function renderNow(view, errors) {
   const now = view.now;
   const blocker = now.blocker
@@ -177,6 +228,7 @@ function renderNow(view, errors) {
     ${view.pilot.actionMode ? `<p class="action-mode">${escapeHtml(view.pilot.actionMode.label)}</p>` : ""}
     <p class="now-state s-${escapeHtml(now.tone === "progress" ? "current" : now.tone)}">${icon(TONE_ICONS[now.tone] ?? "current")}<span>${escapeHtml(now.headline)}</span></p>
     ${blocker}
+    ${renderRun(view.run, now.blocker)}
     ${why}
     ${intentButton(now.action.intent, now.action.label, "primary", "now")}
     ${planNote}

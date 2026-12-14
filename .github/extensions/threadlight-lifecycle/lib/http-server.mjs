@@ -28,6 +28,8 @@ function normalizeRoot(webRoot) {
 function setSecurityHeaders(res) {
   res.setHeader("Content-Security-Policy", CSP);
   res.setHeader("X-Content-Type-Options", "nosniff");
+  // The page URL carries the capability token; outbound links never send it.
+  res.setHeader("Referrer-Policy", "no-referrer");
 }
 
 function sendJson(res, statusCode, value) {
