@@ -151,6 +151,7 @@ def _phase_load_profile(args: argparse.Namespace) -> dict[str, Any]:
     profile = load_or_prompt_profile(
         spec_path=args.spec,
         non_interactive=args.non_interactive,
+        defaults=True if getattr(args, "defaults", False) else False if getattr(args, "ask", False) else None,
     )
     return profile
 
@@ -755,6 +756,18 @@ def _common_args(p: argparse.ArgumentParser) -> None:
         "--non-interactive",
         action="store_true",
         help="Fail with exit 4 instead of prompting if SPEC § 12 load_profile is incomplete.",
+    )
+    answers = p.add_mutually_exclusive_group()
+    answers.add_argument(
+        "--defaults",
+        action="store_true",
+        help="Fill a missing load_profile with the wizard defaults without asking (automatic for "
+        "SPEC § 11f deployment_target: demo-sandbox); recorded as profile_source: wizard-defaults.",
+    )
+    answers.add_argument(
+        "--ask",
+        action="store_true",
+        help="Ask the load_profile questions even in a demo sandbox (the SE wants a real cost projection).",
     )
     p.add_argument("--verbose", "-v", action="store_true")
 

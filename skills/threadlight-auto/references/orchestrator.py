@@ -88,6 +88,14 @@ LEG_CONTRACTS = {
             "latest_pass_rate_ok",
             "ab_comparison_present",
         }),
+        # Gate policy (EVAL-106..109) that evals_check.py always emits; validated
+        # when present, mirroring production-ready's evidence gate.
+        "optional_capabilities": frozenset({
+            "rubric_trajectory_mapped",
+            "gate_split_ok",
+            "gate_evaluator_suitable",
+            "gate_runs_recorded",
+        }),
         "require_check_id": True,
     },
     "redteam": {
@@ -1125,7 +1133,8 @@ def _validate_leg_capabilities(
     capabilities: dict[str, Any],
     contract: dict[str, Any],
 ) -> str | None:
-    for capability_name in sorted(contract["required_capabilities"]):
+    optional = contract.get("optional_capabilities", frozenset()) & set(capabilities)
+    for capability_name in sorted(contract["required_capabilities"] | optional):
         capability = capabilities.get(capability_name)
         if not isinstance(capability, dict):
             return _capability_error(manifest_rel, capability_name, "must be an object")
@@ -1338,7 +1347,9 @@ def _check_leg_manifest(workspace: Path, stage: str) -> StageDecision:
     if required_capabilities is not None:
         capability_names = set(capabilities)
         missing_capabilities = sorted(required_capabilities - capability_names)
-        extra_capabilities = sorted(capability_names - required_capabilities)
+        extra_capabilities = sorted(
+            capability_names - required_capabilities - contract.get("optional_capabilities", frozenset())
+        )
         if missing_capabilities or extra_capabilities:
             mismatch = []
             if missing_capabilities:
@@ -1824,8 +1835,96 @@ GOVERNANCE_PROBES = {
     "governance_probe": _check_governance_probe,
 }
 
+# -----------------------------------------------------------------------------
+# NET-502: a mandatory model gateway is proven after deploy by one correlated
+# trace agent -> gateway -> model (threadlight-production-ready
+# scripts/collect_gateway_trace.py). Only when SPEC § 11b routes model traffic
+# through the hub, or a private-profile model gateway is declared; the stage then
+# runs after invoke (which produced the agent turn) and before evals.
+# -----------------------------------------------------------------------------
+GATEWAY_TRACE_PATH = "evidence/gateway-trace.json"
+GATEWAY_TRACE_SCHEMA = "threadlight-gateway-trace/v1"
+
+
+def _production_ready_module():
+    name = "threadlight_production_ready_for_auto"
+    if name not in sys.modules:
+        import importlib.util
+        path = Path(__file__).resolve().parents[2] / "threadlight-production-ready" / "scripts" / "production_ready.py"
+        spec = importlib.util.spec_from_file_location(name, str(path))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(name, None)
+            raise
+    return sys.modules[name]
+
+
+def _gateway_mandatory(workspace: Path) -> str | None:
+    """production-ready's own NET-502 rule (one source of truth), on this workspace."""
+    import types
+    spec_path = workspace / "specs" / "SPEC.md"
+    spec = spec_path.read_text(encoding="utf-8", errors="ignore") if spec_path.is_file() else ""
+    try:
+        pr = _production_ready_module()
+        ctx = types.SimpleNamespace(root=workspace, spec_text=spec, spec_11b=pr._scan_spec_section_11b(spec),
+                                    azd_env=_preflight_module().azd_env(workspace))
+        return pr._gateway_mandatory(ctx)
+    except Exception:  # noqa: BLE001 - a missing sibling skill never blocks the plan
+        return None
+
+
+def _last_deploy_at(workspace: Path, state: dict[str, Any]) -> datetime | None:
+    value = (state.get("cost_projection") or {}).get("last_deploy_at") or \
+        _preflight_module().azd_env(workspace).get("AZURE_LAST_DEPLOY_AT", "")
+    return _parse_iso(str(value))
+
+
+def _check_gateway_trace(workspace: Path, state: dict[str, Any]) -> StageDecision:
+    path = workspace / GATEWAY_TRACE_PATH
+    data = _parse_json_object(path) if path.is_file() else None
+    if data is None:
+        return StageDecision("gateway_trace", "run", f"{GATEWAY_TRACE_PATH} missing: the mandatory model gateway "
+                             "(NET-502) is not proven yet.", artifacts_missing=[GATEWAY_TRACE_PATH])
+    op = str(data.get("operation_id") or "")
+    captured = _parse_iso(str(data.get("captured_at") or ""))
+    deployed_at = _last_deploy_at(workspace, state)
+    if data.get("schema") != GATEWAY_TRACE_SCHEMA or not op or captured is None:
+        return StageDecision("gateway_trace", "run", f"{GATEWAY_TRACE_PATH} is not a {GATEWAY_TRACE_SCHEMA} file; "
+                             "collect it again.", artifacts_seen=[GATEWAY_TRACE_PATH])
+    if deployed_at is not None and captured < deployed_at:
+        return StageDecision("gateway_trace", "run", f"{GATEWAY_TRACE_PATH} predates the last deploy; collect it "
+                             "again for this deployment.", artifacts_seen=[GATEWAY_TRACE_PATH])
+    hops = [h for h in data.get("hops") or [] if isinstance(h, dict)]
+    missing = [role for role in ("agent", "gateway", "model")
+               if not any(h.get("role") == role and h.get("operation_id") == op for h in hops)]
+    if missing:
+        # Collected: the uncorrelated result is the finding (production-ready NET-502 must-fix), not a stall.
+        return StageDecision("gateway_trace", "skip", f"{GATEWAY_TRACE_PATH} collected, NOT correlated (no "
+                             + ", no ".join(missing) + f" hop under {op}): NET-502 stays must-fix until the agent "
+                             "propagates W3C trace context and the gateway diagnostic uses W3C.",
+                             artifacts_seen=[GATEWAY_TRACE_PATH])
+    return StageDecision("gateway_trace", "skip", f"agent -> gateway -> model correlated under {op} "
+                         f"({GATEWAY_TRACE_PATH}).", artifacts_seen=[GATEWAY_TRACE_PATH])
+
+
+GATEWAY_PROBES = {"gateway_trace": _check_gateway_trace}
+
+
+def _all_probes() -> dict[str, Any]:
+    return {**STAGE_PROBES, **GOVERNANCE_PROBES, **GATEWAY_PROBES}
+
 
 def _stages_for(workspace):
+    stages = _base_stages_for(workspace)
+    if "invoke" in stages and _gateway_mandatory(workspace):
+        stages.insert(stages.index("invoke") + 1, "gateway_trace")
+    return stages
+
+
+def _base_stages_for(workspace):
     from skills._shared.governance_readiness import load_contract, selected
     document = load_contract(workspace, required=False)
     if document is None:
@@ -1895,6 +1994,16 @@ def _read_state(state_path: Path) -> dict[str, Any]:
         return {}
 
 
+def record_last_deploy(state_path: Path, when: str | None = None) -> str:
+    """Write the deploy completion time where _check_cost_projection reads it (cost_projection.last_deploy_at)."""
+    when = when or datetime.now(timezone.utc).isoformat()
+    state = _read_state(state_path) if state_path.exists() else {}
+    state.setdefault("cost_projection", {})["last_deploy_at"] = when
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    return when
+
+
 def decide(workspace: Path, state_path: Path | None = None) -> dict[str, Any]:
     state = _read_state(state_path) if state_path else {}
     from skills._shared.presenter import assess as assess_presenter
@@ -1907,7 +2016,7 @@ def decide(workspace: Path, state_path: Path | None = None) -> dict[str, Any]:
         stages = list(GOVERNANCE_STAGES)
         invalid_configuration = True
     for stage in stages:
-        probe = {**STAGE_PROBES, **GOVERNANCE_PROBES}[stage]
+        probe = _all_probes()[stage]
         if stage == "govern" and invalid_configuration and any(map(_is_contract_repair, decisions)):
             # Completing SPEC §11a is design work, not an operator hard stop;
             # execute() blocks if the design run does not repair it.
@@ -2044,7 +2153,7 @@ def execute(workspace: Path, worker, state_path: Path | None = None) -> dict[str
                 return {"status": "blocked", "stage": "presenter_ready", "executed": executed}
             if "governance_probe" in report["stages"]:
                 for guard in ("govern", "governed_actions_gate", "governance_probe"):
-                    if {**STAGE_PROBES, **GOVERNANCE_PROBES}[guard](workspace, {}).decision != "skip":
+                    if _all_probes()[guard](workspace, {}).decision != "skip":
                         return {"status": "blocked", "stage": guard, "executed": executed}
             package = foundry_package_status(workspace)
             if package["status"] != "COMPLETE":
@@ -2065,7 +2174,7 @@ def execute(workspace: Path, worker, state_path: Path | None = None) -> dict[str
             guards = (["govern", "governed_actions_gate"] if stage == "deploy" else
                       ["governance_probe"] if stage in ("safe_check", "cost_projection", "invoke", "evals", "redteam", "agentops") else [])
             for guard in guards:
-                if {**STAGE_PROBES, **GOVERNANCE_PROBES}[guard](workspace, {}).decision != "skip":
+                if _all_probes()[guard](workspace, {}).decision != "skip":
                     return {"status": "blocked", "stage": guard, "executed": executed}
             if stage == "governance_probe" and _deploy_retry_required(workspace):
                 return {"status": "blocked", "stage": "deploy", "executed": executed}
@@ -2103,7 +2212,7 @@ def execute(workspace: Path, worker, state_path: Path | None = None) -> dict[str
                     or not record_governance_probe(workspace)):
                 return {"status": "blocked", "stage": stage, "executed": executed}
         if stage in GOVERNANCE_PROBES or stage == "agentops" or (stage == "govern" and "governance_probe" in report["stages"]):
-            probe = {**STAGE_PROBES, **GOVERNANCE_PROBES}[stage]
+            probe = _all_probes()[stage]
             if probe(workspace, {}).decision != "skip":
                 return {"status": "blocked", "stage": stage, "executed": executed}
 
@@ -2140,14 +2249,27 @@ STAGE_HANDOFFS = {
     "deploy": {"skill": "threadlight-deploy", "do": "generate and run azd up in the existing azd env "
                "(a resumed run reuses it; never create a second env; generate-only reuses the Foundry project, "
                "model deployment and AI Search named in SPEC § 11f); then ask one demo question "
-               "(azd ai agent invoke) and record it with --run --first-answer invoke", "complete_stage": "deploy"},
+               "(azd ai agent invoke) and record it with --run --first-answer invoke. If azd up fails with "
+               "ManagedEnvironmentCapacityHeavyUsageError, or the Container Apps environment stays Updating past "
+               "THREADLIGHT_ACA_STUCK_MINUTES (default 15; az resource list -g <rg> --resource-type "
+               "Microsoft.App/managedEnvironments), stop azd, cancel the deployment (az deployment group cancel) "
+               "and call --run: the region fallback policy moves only the environment (ACA_LOCATION) for "
+               "demo-sandbox/customer-pilot and asks for production-bound", "complete_stage": "deploy"},
     "governance_probe": {"skill": "threadlight-safe-check", "do": "run the explicit collector with "
                          ".threadlight/governance-probe.json", "complete_stage": "governance_probe"},
     "safe_check": {"skill": "threadlight-safe-check", "do": "phase=post-deploy; writes tests/postdeploy-manifest.json"},
-    "cost_projection": {"skill": "threadlight-consumption-iq", "do": "scripts/consumption_iq.py run --all; "
-                        "writes specs/cost-manifest.json"},
+    "cost_projection": {"skill": "threadlight-consumption-iq", "do": "scripts/consumption_iq.py run --all "
+                        "(demo-sandbox: the load_profile gets the wizard defaults, recorded in SPEC § 12, and "
+                        "the SE is asked nothing; the wizard asks only for customer-pilot/production-bound, or "
+                        "with --ask when the SE asks for a cost projection); writes specs/cost-manifest.json"},
     "invoke": {"skill": "threadlight-auto", "do": "Invoke stage: azd ai agent invoke the SPEC demo scenarios"},
     "agentops": {"skill": "threadlight-agentops", "do": "emit specs/agentops-manifest.json from existing artifacts"},
+    "gateway_trace": {"skill": "threadlight-production-ready", "do": (
+        "prove the mandatory model gateway (NET-502) with one correlated trace: after one azd ai agent invoke, "
+        "azd env set THREADLIGHT_GATEWAY_APPINSIGHTS <the gateway's App Insights resource id: the Citadel hub's>, "
+        "find the agent's cloud_RoleName with scripts/collect_gateway_trace.py --from-azd --list-roles and "
+        "azd env set THREADLIGHT_AGENT_ROLE <role>, then run scripts/collect_gateway_trace.py --from-azd --latest "
+        "(read-only KQL; writes evidence/gateway-trace.json; exit 1 = not correlated, the NET-502 finding)")},
     "evals": {"skill": "threadlight-evals", "do": "scripts/evals_check.py and one Foundry eval run with a custom "
               "rubric; writes specs/evals-manifest.json"},
     "redteam": {"skill": "threadlight-redteam", "do": "scripts/redteam_check.py; writes specs/redteam-manifest.json"},
@@ -2158,9 +2280,9 @@ STAGE_HANDOFFS = {
 
 def handoff_for(stage: str, governed: bool = False) -> dict[str, Any]:
     entry = dict(STAGE_HANDOFFS[stage])
+    # Deploy always completes through --complete-stage deploy: it records the deploy time
+    # cost_projection reads (and, when governed, the attempt record).
     complete = entry.pop("complete_stage", None)
-    if stage == "deploy" and not governed:
-        complete = None
     entry["complete_with"] = f"orchestrator.py --complete-stage {complete} --run" if complete else None
     return entry
 
@@ -2197,10 +2319,10 @@ def demo_url(workspace: Path) -> str | None:
     return url
 
 
-def _preflight(workspace: Path, options: dict[str, Any]) -> dict[str, Any]:
+def _preflight(workspace: Path, options: dict[str, Any], fresh: bool = False) -> dict[str, Any]:
     """Run the executable preflight, reusing a passing report for the same inputs within the hour."""
     pf = _preflight_module()
-    saved = _parse_json_object(workspace / pf.REPORT_PATH)
+    saved = None if fresh else _parse_json_object(workspace / pf.REPORT_PATH)
     if saved and saved.get("status") == "pass":
         checked = _parse_iso(str(saved.get("checked_at", "")))
         age = (datetime.now(timezone.utc) - checked).total_seconds() if checked else None
@@ -2209,6 +2331,57 @@ def _preflight(workspace: Path, options: dict[str, Any]) -> dict[str, Any]:
     report = pf.run_preflight(workspace, **options)
     pf.write_report(workspace, report)
     return report
+
+
+ACA_SIGNALS = ("capacity", "stuck")
+ACA_LEARN = "https://learn.microsoft.com/azure/container-apps/troubleshoot-environment-capacity"
+
+
+def _run_aca_region_hook(workspace: Path, env: dict[str, str]) -> tuple[int, str, str]:
+    try:
+        proc = subprocess.run(["sh", "hooks/aca-region.sh"], cwd=workspace, env=env, capture_output=True,
+                              text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 1, "", str(error)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def _deployment_target(workspace: Path) -> str | None:
+    for rel in ("specs/SPEC.md", "specs/deployment-posture.md"):
+        path = workspace / rel
+        text = path.read_text(encoding="utf-8", errors="ignore") if path.is_file() else ""
+        match = re.search(r"^\s*deployment_target:\s*`?(demo-sandbox|customer-pilot|production-bound)`?\s*(?:#.*)?$",
+                          text, re.M)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _aca_fallback(workspace: Path, gap: dict[str, Any]) -> dict[str, Any]:
+    """Region fallback policy (D3) for a Container Apps capacity signal: automatic for demo-sandbox and
+    customer-pilot through the generated hooks/aca-region.sh (same residency, only the environment moves);
+    production-bound or undeclared stops and asks."""
+    target = _deployment_target(workspace)
+    if target not in ("demo-sandbox", "customer-pilot"):
+        return {"moved": False, "fix": (
+            f"{gap['detail']}. deployment_target is {target or 'not declared'}: the region fallback is not "
+            "automatic (production-bound or undeclared). Choose a region within the SPEC § 12 residency "
+            f"(azd env set ACA_LOCATION <region>), or retry later in the same region ({ACA_LEARN})")}
+    if not (workspace / "hooks" / "aca-region.sh").is_file():
+        return {"moved": False, "fix": f"{gap['detail']}; hooks/aca-region.sh is missing: re-run generate-only, "
+                                       f"then --run ({ACA_LEARN})"}
+    pf = _preflight_module()
+    before = pf.azd_env(workspace).get("ACA_LOCATION", "")
+    env = {**os.environ, **pf.azd_env(workspace)}
+    code, out, err = _run_aca_region_hook(workspace, env)
+    after = pf.azd_env(workspace).get("ACA_LOCATION", "")
+    if code == 0 and after and after != before:
+        return {"moved": True, "line": (
+            f"↻ region fallback (F-24, {target}): {gap['detail']} → ACA_LOCATION={after} (only the Container "
+            f"Apps environment moves; recorded in specs/region-decisions.md). If azd up is still running, stop it "
+            f"and cancel its deployment (az deployment group cancel), then run azd up again. {ACA_LEARN}")}
+    last = (err.strip() or out.strip()).splitlines()[-1:] or [f"hooks/aca-region.sh exited {code}"]
+    return {"moved": False, "fix": f"{gap['detail']}; region fallback not applied: {last[0]}"}
 
 
 def run_to_end(workspace: Path, state_path: Path | None, *, preflight_options: dict[str, Any] | None = None,
@@ -2221,17 +2394,36 @@ def run_to_end(workspace: Path, state_path: Path | None, *, preflight_options: d
     run: dict[str, Any] = {"preflight": None, "_first_answer": first_answer}
 
     deploy_pending = any(d["stage"] == "deploy" and d["decision"] != "skip" for d in report["decisions"])
+    if (previous.get("stage") == "deploy" and state_path is not None
+            and STAGE_PROBES["deploy"](workspace, {}).decision == "skip"
+            and not (_read_state(state_path).get("cost_projection") or {}).get("last_deploy_at")):
+        # The deploy handoff came back done without --complete-stage deploy: record it here.
+        record_last_deploy(state_path)
+        report = decide(workspace, state_path)
     if skip_preflight:
         run["preflight"] = "skipped (--skip-preflight)"
     elif report["next_action"]["type"] == "hard_stop":
         run["preflight"] = "not run (hard stop first)"
     elif deploy_pending:
         probes_started = datetime.now(timezone.utc).isoformat()
-        probes = _preflight(workspace, preflight_options or {})
+        # After a deploy handoff the Container Apps state may have changed: probe again.
+        probes = _preflight(workspace, preflight_options or {}, fresh=previous.get("stage") == "deploy")
+        recovery = []
+        blocking = [r for r in probes["results"] if r["blocking"]]
+        if blocking and all(r.get("signal") in ACA_SIGNALS for r in blocking):
+            fallback = _aca_fallback(workspace, blocking[0])
+            if fallback["moved"]:
+                recovery.append(fallback["line"])
+                probes = _preflight(workspace, preflight_options or {}, fresh=True)
+            else:
+                probes["results"] = [{**r, "fix": fallback["fix"]} if r is blocking[0] else r
+                                     for r in probes["results"]]
         if not probes.get("reused"):
             run["_probes"] = {"started_at": probes_started, "ended_at": datetime.now(timezone.utc).isoformat()}
         run["preflight"] = probes["status"] + (" (reused)" if probes.get("reused") else "")
-        run["preflight_lines"] = _preflight_module().format_lines(probes)
+        run["preflight_lines"] = recovery + _preflight_module().format_lines(probes)
+        if recovery:
+            run["recovery"] = recovery
         if probes["status"] == "blocked":
             fixes = [r["fix"] for r in probes["results"] if r["blocking"]]
             more = f" (+{len(fixes) - 1} more fixes above)" if len(fixes) > 1 else ""
@@ -2447,7 +2639,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.complete_stage == "governance_probe":
             complete = record_governance_probe(workspace)
         elif args.complete_stage == "deploy":
-            complete = record_deploy_completed(workspace)
+            # An attempt record (--start-stage deploy, or governed) is completed; otherwise the deploy
+            # probe must see a finished deployment (AGENT_FQDN in the azd env).
+            attempt = ("governance_probe" in _stages_for(workspace)
+                       or (workspace / GOVERNANCE_EXECUTION_STATE).exists())
+            complete = record_deploy_completed(workspace) if attempt else STAGE_PROBES["deploy"](
+                workspace, {}).decision == "skip"
+            if complete:
+                record_last_deploy(state_path)
         else:
             complete = record_governed_actions_gate(workspace)
         if not complete:

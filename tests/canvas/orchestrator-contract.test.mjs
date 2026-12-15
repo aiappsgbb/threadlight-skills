@@ -24,7 +24,8 @@ test("every stage threadlight-auto can plan has a process-language entry", async
   const stages = new Set(
     lists.flatMap((match) => [...match[1].matchAll(/"([a-z_]+)"/g)].map((item) => item[1])),
   );
-  for (const extra of ["presenter_package", "presenter_ready"]) {
+  // Conditional stages the planner inserts outside the two lists (gateway_trace: mandatory model gateway).
+  for (const extra of ["presenter_package", "presenter_ready", "gateway_trace"]) {
     assert.match(source, new RegExp(`"${extra}"`));
     stages.add(extra);
   }

@@ -18,9 +18,23 @@ never a pass. The request body comes from ``eval-config.json``
 
 Environment (``azd env get-values`` provides them after deploy):
   FOUNDRY_PROJECT_ENDPOINT or AZURE_AI_PROJECT_ENDPOINT
+  THREADLIGHT_EVAL_JUDGE_MODEL     the judge, when declared: a deployment in the project,
+                                   or a connected model ``<connection>/<deployment>``
+                                   (built-in evaluators only; eval-config.json
+                                   ``judge_model`` from SPEC ``eval_judge_deployment``
+                                   is the generated default)
   AZURE_AI_FIXED_MODEL_DEPLOYMENT_NAME  judge model for the evaluators (a fixed
                                        model; the agent itself may use a router)
   AZURE_AI_MODEL_DEPLOYMENT_NAME   judge fallback when no fixed deployment is set
+  THREADLIGHT_EVAL_BATCH_ROWS      rows per eval run (default: all in one run)
+  THREADLIGHT_EVAL_RETRIES         429 retries, each with half the rows (default 2)
+
+A 429 (judge or agent over its TPM) waits with exponential backoff and re-runs
+the batch with half the rows, a bounded number of times (Learn: "split it into
+smaller batches", "use exponential backoff":
+https://learn.microsoft.com/azure/foundry/observability/how-to/troubleshooting).
+A service 500 / internal_error is retried once; if it repeats, the result is a
+``service_error`` (exit 2), not a failed gate.
 
 ``--dry-run`` prints the eval request as JSON without SDKs, login or network.
 """
@@ -29,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -38,6 +53,10 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "evals" / "eval-config.json"
 MANIFEST = ROOT / "specs" / "foundry-package-manifest.json"
 TERMINAL = {"completed", "failed", "canceled", "cancelled"}
+RATE_LIMIT = re.compile(r"\b429\b|rate.?limit|too many requests", re.I)
+SERVICE_ERROR = re.compile(r"\b50[0-4]\b|internal.?error|server.?error|service unavailable", re.I)
+BACKOFF_SECONDS = 30
+CONNECTED_MODELS = "https://learn.microsoft.com/azure/foundry/observability/how-to/evaluate-admin-connected-models"
 
 
 def load_config() -> dict:
@@ -71,13 +90,29 @@ def data_source(cfg: dict, rows: list[dict]) -> dict:
     }
 
 
+def _judge_parameters(deployment: str) -> dict:
+    # A connected model (`<connection>/<deployment>`, Foundry resolves the gateway) goes in `model`.
+    return {"model": deployment} if "/" in deployment else {"deployment_name": deployment}
+
+
+def check_judge(cfg: dict, deployment: str) -> None:
+    """Fail before any run when the SPEC rubric would have no judge (Citadel-only account)."""
+    if "/" in deployment and cfg.get("custom_rubric_evaluators"):
+        raise SystemExit(
+            f"run_evals: the judge {deployment} is a connected model. Foundry documents connected models for "
+            f"AI-assisted evaluators ({CONNECTED_MODELS}), not for the SPEC rubric's score_model grader (it "
+            "returned 404 through the gateway in the 2026-12-15 live run). Declare a judge deployment in this "
+            "project: azd env set THREADLIGHT_EVAL_JUDGE_MODEL <deployment> (SPEC eval_judge_deployment), a "
+            "design decision because judge traffic then bypasses the gateway.")
+
+
 def testing_criteria(cfg: dict, deployment: str) -> list[dict]:
     criteria = [
         {
             "type": "azure_ai_evaluator",
             "name": ev.get("name", ev["evaluator_name"].split(".", 1)[-1]),
             "evaluator_name": ev["evaluator_name"],
-            "initialization_parameters": {"deployment_name": deployment},
+            "initialization_parameters": _judge_parameters(deployment),
             "data_mapping": ev.get(
                 "data_mapping", {"query": "{{item.query}}", "response": "{{sample.output_text}}"}
             ),
@@ -107,7 +142,7 @@ def item_schema(rows: list[dict]) -> dict:
     return {"type": "object", "properties": props, "required": ["query"]}
 
 
-def _env(*names: str) -> str:
+def _env(*names: str, required: bool = True) -> str:
     for name in names:
         if os.getenv(name):
             return os.environ[name]
@@ -119,6 +154,8 @@ def _env(*names: str) -> str:
     for name in names:
         if values.get(name):
             return values[name]
+    if not required:
+        return ""
     raise SystemExit(f"run_evals: set {' or '.join(names)} (or run inside the azd environment)")
 
 
@@ -152,6 +189,67 @@ def poll_run(client, run, eval_id: str, *, sleep=time.sleep, interval: float = 1
     return run
 
 
+def _text(obj) -> str:
+    try:
+        return json.dumps(obj, default=lambda o: getattr(o, "__dict__", str(o)))
+    except (TypeError, ValueError):
+        return str(obj)
+
+
+def classify(run, items) -> str | None:
+    """'rate_limit', 'service' or None, from the run error and the errored rows."""
+    texts = [_text(_get(run, "error"))] if _get(run, "error") else []
+    for item in items:
+        for result in _get(item, "results", []) or []:
+            if _errored(result):
+                texts.append(_text(_get(result, "error")) + _text(_get(_get(result, "sample") or {}, "error")))
+    joined = " ".join(texts)
+    if RATE_LIMIT.search(joined):
+        return "rate_limit"
+    if SERVICE_ERROR.search(joined) or (_get(run, "status") == "failed" and not items):
+        return "service"
+    return None
+
+
+def run_batches(client, eval_id: str, cfg: dict, rows: list[dict], *, sleep=time.sleep, poll=None,
+                batch_rows: int = 0, retries: int = 2) -> dict:
+    """Run the rows in sequential batches; a 429 halves the batch after a backoff (bounded), a service
+    error is retried once. Returns the run records, the final batches' items and unresolved issues."""
+    poll = poll or poll_run
+    size = batch_rows if batch_rows > 0 else max(len(rows), 1)
+    queue = [rows[i:i + size] for i in range(0, len(rows), size)]
+    runs, items, unresolved = [], [], set()
+    rate_retries, service_retried = 0, False
+    while queue:
+        batch = queue.pop(0)
+        run = client.evals.runs.create(eval_id=eval_id, name=f"{cfg['target']['name']}-run",
+                                       data_source=data_source(cfg, batch))
+        print(json.dumps({"eval_id": eval_id, "run_id": run.id, "rows": len(batch), "status": _get(run, "status")}))
+        run = poll(client, run, eval_id)
+        out = list(client.evals.runs.output_items.list(run_id=run.id, eval_id=eval_id))
+        kind = classify(run, out)
+        runs.append({"run_id": run.id, "status": _get(run, "status"), "rows": len(batch), "issue": kind,
+                     "report_url": _get(run, "report_url")})
+        if kind == "rate_limit" and rate_retries < retries:
+            rate_retries += 1
+            wait = BACKOFF_SECONDS * 2 ** (rate_retries - 1)
+            half = max(1, len(batch) // 2)
+            print(json.dumps({"retry": "rate_limit", "wait_seconds": wait, "rows_per_run": half}), file=sys.stderr)
+            sleep(wait)
+            queue[:0] = [batch[i:i + half] for i in range(0, len(batch), half)]
+            continue
+        if kind == "service" and not service_retried:
+            service_retried = True
+            print(json.dumps({"retry": "service_error", "wait_seconds": BACKOFF_SECONDS}), file=sys.stderr)
+            sleep(BACKOFF_SECONDS)
+            queue.insert(0, batch)
+            continue
+        if kind:
+            unresolved.add(kind)
+        items.extend(out)
+    return {"runs": runs, "items": items, "unresolved": unresolved}
+
+
 def _errored(result) -> bool:
     sample = _get(result, "sample") or {}
     status = str(_get(result, "status") or "").lower()
@@ -173,10 +271,17 @@ def summarize(items) -> dict:
     return summary
 
 
-def record(run_id: str, rubric_name: str, score, summary: dict | None = None) -> None:
+def record(run_id: str, rubric_name: str, score, summary: dict | None = None, runs: list | None = None,
+           service_error: str | None = None) -> None:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     evaluation = manifest.setdefault("evaluation", {})
     evaluation["eval_run_id"] = run_id
+    if runs is not None:
+        evaluation["eval_run_ids"] = [r["run_id"] for r in runs]
+    if service_error:
+        evaluation["service_error"] = service_error
+    else:
+        evaluation.pop("service_error", None)
     if summary is not None:
         evaluation["evaluator_results"] = {name: {"scored": v["scored"], "errored": v["errored"]}
                                            for name, v in sorted(summary.items())}
@@ -203,8 +308,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     endpoint = _env("FOUNDRY_PROJECT_ENDPOINT", "AZURE_AI_PROJECT_ENDPOINT")
-    # A model router judge would pick a different model per row; judge with the fixed model.
-    deployment = _env("AZURE_AI_FIXED_MODEL_DEPLOYMENT_NAME", "AZURE_AI_MODEL_DEPLOYMENT_NAME")
+    # A declared judge wins; else a model router judge would pick a different model per row, so
+    # judge with the fixed model.
+    deployment = (_env("THREADLIGHT_EVAL_JUDGE_MODEL", required=False) or cfg.get("judge_model")
+                  or _env("AZURE_AI_FIXED_MODEL_DEPLOYMENT_NAME", "AZURE_AI_MODEL_DEPLOYMENT_NAME"))
+    check_judge(cfg, deployment)
     from azure.ai.projects import AIProjectClient  # lazy: --dry-run needs no SDK
     from azure.identity import DefaultAzureCredential
 
@@ -214,24 +322,42 @@ def main(argv: list[str] | None = None) -> int:
         data_source_config={"type": "custom", "item_schema": item_schema(rows), "include_sample_schema": True},
         testing_criteria=testing_criteria(cfg, deployment),
     )
-    run = client.evals.runs.create(eval_id=ev.id, name=f"{cfg['target']['name']}-run", data_source=data_source(cfg, rows))
-    print(json.dumps({"eval_id": ev.id, "run_id": run.id, "status": _get(run, "status")}))
     if args.no_wait:
+        run = client.evals.runs.create(eval_id=ev.id, name=f"{cfg['target']['name']}-run",
+                                       data_source=data_source(cfg, rows))
+        print(json.dumps({"eval_id": ev.id, "run_id": run.id, "status": _get(run, "status")}))
         record(run.id, cfg["custom_rubric_evaluators"][0]["name"], None)
         return 0
-    run = poll_run(client, run, ev.id)
+    batch_rows = _env("THREADLIGHT_EVAL_BATCH_ROWS", required=False)
+    retries = _env("THREADLIGHT_EVAL_RETRIES", required=False)
+    result = run_batches(client, ev.id, cfg, rows, batch_rows=int(batch_rows) if batch_rows.isdigit() else 0,
+                         retries=int(retries) if retries.isdigit() else 2)
+    runs = result["runs"]
     rubric_name = cfg["custom_rubric_evaluators"][0]["name"]
-    summary = summarize(client.evals.runs.output_items.list(run_id=run.id, eval_id=ev.id))
+    summary = summarize(result["items"])
     rubric = summary.get(rubric_name) or {"scored": 0, "errored": 0, "scores": []}
     # Any errored rubric row leaves the score unset: the package gate treats it as missing.
     score = (round(sum(rubric["scores"]) / len(rubric["scores"]), 3)
              if rubric["scores"] and not rubric["errored"] else None)
-    record(run.id, rubric_name, score, summary)
-    print(json.dumps({"run_id": run.id, "status": _get(run, "status"), "rubric": rubric_name, "mean_score": score,
+    service = ("Foundry evaluation service error (HTTP 5xx / internal_error) after one retry"
+               if "service" in result["unresolved"] else None)
+    record(runs[-1]["run_id"], rubric_name, score, summary, runs=runs, service_error=service)
+    status = ("service_error" if service else "rate_limited" if "rate_limit" in result["unresolved"]
+              else runs[-1]["status"])
+    print(json.dumps({"run_id": runs[-1]["run_id"], "run_ids": [r["run_id"] for r in runs], "status": status,
+                      "rubric": rubric_name, "mean_score": score,
                       "threshold": cfg["custom_rubric_evaluators"][0]["threshold"],
                       "evaluators": {k: {"scored": v["scored"], "errored": v["errored"]} for k, v in summary.items()},
-                      "report_url": _get(run, "report_url")}))
-    return 0 if _get(run, "status") == "completed" else 1
+                      "report_url": runs[-1].get("report_url")}))
+    if service:
+        print("run_evals: service_error: the Foundry evaluation service failed twice; this is not a failed "
+              "gate. Re-run later.", file=sys.stderr)
+        return 2
+    if "rate_limit" in result["unresolved"]:
+        print("run_evals: still rate limited (429) after the bounded retries: raise the judge/agent deployment "
+              "capacity, or set THREADLIGHT_EVAL_BATCH_ROWS lower.", file=sys.stderr)
+        return 1
+    return 0 if all(r["status"] == "completed" for r in runs if not r["issue"]) else 1
 
 
 if __name__ == "__main__":

@@ -293,6 +293,8 @@ jobs:
         run: python -m pytest skills/threadlight-qualify/tests/ -v
       - name: Run threadlight-connect tests
         run: python -m pytest skills/threadlight-connect/tests/ -v
+      - name: Run threadlight-citadel-spoke tests
+        run: python -m pytest skills/threadlight-citadel-spoke/tests/ -v
       - name: Run threadlight-local-test tests (offline crash-recovery harness)
         # Real AgentServer SDK with file-backed stores; SIGKILL + restart, no Azure.
         # A missing SDK fails the run instead of skipping it.

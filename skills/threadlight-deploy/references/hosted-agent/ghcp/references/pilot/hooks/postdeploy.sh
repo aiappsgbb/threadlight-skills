@@ -98,4 +98,6 @@ done
 endpoint="${AZURE_AI_PROJECT_ENDPOINT:?AZURE_AI_PROJECT_ENDPOINT missing from azd env}"
 azd env set AGENT_FQDN "${endpoint%/}/agents/$AGENT_NAME" >/dev/null
 echo "postdeploy: AGENT_FQDN set for $AGENT_NAME"
+# The deploy time threadlight-auto's cost_projection stage compares the cost manifest with.
+azd env set AZURE_LAST_DEPLOY_AT "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >/dev/null
 echo "postdeploy: role propagation can take about 60 seconds before the first invocation succeeds"
