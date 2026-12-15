@@ -349,7 +349,8 @@ def test_governed_deploy_handoff_names_the_attempt_record():
     deploy = orch.handoff_for("deploy", governed=True)
     assert deploy["skill"] == "threadlight-deploy" and "--complete-stage deploy" in deploy["complete_with"]
     assert "--complete-stage governed_actions_gate" in orch.handoff_for("governed_actions_gate")["complete_with"]
-    assert orch.handoff_for("deploy")["complete_with"] is None
+    # Live run 15/12: an ungoverned deploy completes the same way, to record the deploy time.
+    assert orch.handoff_for("deploy")["complete_with"] == "orchestrator.py --complete-stage deploy --run"
     assert set(orch.STAGE_PROBES) | set(orch.GOVERNANCE_PROBES) | {"presenter_package", "presenter_ready"} \
         <= set(orch.STAGE_HANDOFFS)
 

@@ -7,7 +7,7 @@ description: >-
   value page for the process owner and sponsor (pilot_value.py). Not for
   deployment, runtime implementation, model evaluation or hub provisioning.
 metadata:
-  version: "0.19.0"
+  version: "0.20.0"
 ---
 
 # Threadlight Production Ready — paving the path to production
@@ -566,7 +566,7 @@ threadlight-production-ready/
 ├── scripts/
 │   ├── production_ready.py               (catalog CLI; shared validators + sibling helpers)
 │   ├── pilot_value.py                    (post-pilot value page; reads evidence only)
-│   └── collect_gateway_trace.py          (post-deploy NET-502 proof: agent → gateway → model under one operation id; read-only KQL)
+│   └── collect_gateway_trace.py          (post-deploy NET-502 proof: agent → gateway → model under one operation id; read-only KQL; `--from-azd --latest` in a pilot, `--list-roles` to find the agent role)
 └── references/
     ├── spec-section-12-template.md       (how to author SPEC § 12)
     ├── report-template.md                (markdown report skeleton)

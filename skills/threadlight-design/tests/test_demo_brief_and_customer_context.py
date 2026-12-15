@@ -102,3 +102,23 @@ def test_customer_context_report_fields_exist_in_spec_13():
     for marker in ("status:", "used", "skipped-by-request", "unavailable", "consent-needed", "not-applicable",
                    "From Work IQ", "Source type", "Confirmed", "Asked", "Defaulted"):
         assert marker in report, marker
+
+
+def test_work_iq_findings_are_filtered_to_the_named_customer_or_process():
+    """Live run 15/12: an internal demo got 23 Work IQ findings from other engagements (2 kept)."""
+    section = _section(SKILL.read_text(encoding="utf-8"), "### Step 1a: Customer context from Work IQ")
+    for marker in (
+        "only about the named customer or process",
+        "Discard",
+        "does not mention the named customer or the exact process",
+        "clearly about this demo or process",
+        "nothing specific found",
+        "only the kept rows",
+        "discarded",
+        "Never surface another customer's name or details",
+    ):
+        assert marker in section, marker
+    # The filter runs before anything is shown, not as an SE clean-up afterwards.
+    assert section.index("Discard") < section.index("Show what was kept")
+    report = _section(TEMPLATE.read_text(encoding="utf-8"), "### Customer context report")
+    assert "Discarded" in report

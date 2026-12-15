@@ -24,6 +24,12 @@ param location string = resourceGroup().location
 @description('Extra tags (for example owner, purpose, disposable). Merged with azd-env-name.')
 param tags object = {}
 
+@description('Region of the Container Apps environment (MCP server, workspace) only. Empty: location. hooks/aca-region.sh sets ACA_LOCATION after its capacity and stuck-environment probe, within the SPEC region policy (deploy failure mode F-24; https://learn.microsoft.com/azure/container-apps/troubleshoot-environment-capacity). Foundry, models, ACR and telemetry stay in location.')
+param acaLocation string = ''
+
+@description('More tags as space-separated key=value pairs, from azd env THREADLIGHT_EXTRA_TAGS (for example "project=hr-demo review-by=2027-01-31"). Merged into every resource and the resource group; they win over tags.')
+param extraTags string = ''
+
 @description('Deployer principal object ID (azd sets AZURE_PRINCIPAL_ID). Gets Foundry User at project and account scope.')
 param principalId string = ''
 
@@ -89,7 +95,15 @@ param monthlyBudget int = 0
 param budgetStartDate string = utcNow('yyyy-MM-01')
 
 var token = uniqueString(subscription().id, resourceGroup().id, environmentName)
-var allTags = union(tags, { 'azd-env-name': environmentName })
+var extraTagPairs = filter(split(trim(extraTags), ' '), pair => contains(pair, '=') && !startsWith(pair, '='))
+var extraTagObject = toObject(extraTagPairs, pair => split(pair, '=')[0], pair => substring(pair, indexOf(pair, '=') + 1))
+var allTags = union(tags, extraTagObject, { 'azd-env-name': environmentName })
+
+// The resource group azd created gets the same tags (its own tags are kept), only when extra tags are set.
+resource resourceGroupTags 'Microsoft.Resources/tags@2021-04-01' = if (!empty(extraTagObject)) {
+  name: 'default'
+  properties: { tags: union(resourceGroup().?tags ?? {}, allTags) }
+}
 
 // Role definition GUIDs (pinned)
 var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
@@ -135,9 +149,13 @@ resource uamiAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
+var caeLocation = empty(acaLocation) ? location : toLower(acaLocation)
+var acaMoved = caeLocation != toLower(location)
+
 resource cae 'Microsoft.App/managedEnvironments@2024-03-01' = {
-  name: 'cae-${token}'
-  location: location
+  // A failed or stuck environment keeps its name and region: a moved one has the region in its name.
+  name: acaMoved ? 'cae-${caeLocation}-${token}' : 'cae-${token}'
+  location: caeLocation
   tags: allTags
   properties: {
     appLogsConfiguration: {
@@ -149,7 +167,7 @@ resource cae 'Microsoft.App/managedEnvironments@2024-03-01' = {
 
 resource mcp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'ca-mcp-${token}'
-  location: location
+  location: caeLocation
   tags: union(allTags, { 'azd-service-name': 'mcp' })
   identity: { type: 'UserAssigned', userAssignedIdentities: { '${uami.id}': {} } }
   dependsOn: [ uamiAcrPull ]

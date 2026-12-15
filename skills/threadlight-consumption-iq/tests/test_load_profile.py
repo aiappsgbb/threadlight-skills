@@ -262,3 +262,45 @@ def test_write_back_accepts_design_template_numbered_heading(tmp_path):
         "  workload_class: chat-agent\n  peak_concurrent_sessions: 5\n```\n", ""), encoding="utf-8")
     _write_back(spec, "load_profile:\n  workload_class: batch\n")
     assert _parse_section_12(spec.read_text(encoding="utf-8"))["workload_class"] == "batch"
+
+
+# ---------------------------------------------------------------------------
+# Live run 15/12: the 13-field wizard was half of all SE questions in a demo.
+# ---------------------------------------------------------------------------
+
+DEMO_SPEC = (
+    "# SPEC\n\n## 11f. Deployment Posture\n\n```yaml\ndeployment_posture:\n  deployment_target: {target}\n```\n\n"
+    "## 12. Production Readiness\n\n- **residency**: `EU`\n"
+)
+
+
+def _no_input(*_a, **_k):
+    raise AssertionError("the SE was asked a load_profile question")
+
+
+def test_demo_sandbox_fills_the_wizard_defaults_without_asking(tmp_path, monkeypatch):
+    spec = tmp_path / "SPEC.md"
+    spec.write_text(DEMO_SPEC.format(target="demo-sandbox"), encoding="utf-8")
+    monkeypatch.setattr("builtins.input", _no_input)
+    profile = load_or_prompt_profile(spec, non_interactive=True)
+    assert profile["workload_class"] == "chat-agent" and profile["peak_concurrent_sessions"] == 50
+    assert profile["declared_constraints"]["max_p95_latency_ms"] == 2500
+    assert profile["profile_source"] == "wizard-defaults"
+    written = spec.read_text(encoding="utf-8")
+    assert "profile_source: wizard-defaults" in written
+    assert _parse_section_12(written) == profile  # recorded in SPEC § 12, idempotent on re-read
+
+
+@pytest.mark.parametrize("target", ["customer-pilot", "production-bound"])
+def test_pilots_still_ask_for_the_load_profile(tmp_path, target):
+    spec = tmp_path / "SPEC.md"
+    spec.write_text(DEMO_SPEC.format(target=target), encoding="utf-8")
+    with pytest.raises(ProfileIncompleteError):
+        load_or_prompt_profile(spec, non_interactive=True)
+
+
+def test_a_demo_can_still_ask_when_the_se_wants_a_cost_projection(tmp_path, monkeypatch):
+    spec = tmp_path / "SPEC.md"
+    spec.write_text(DEMO_SPEC.format(target="demo-sandbox"), encoding="utf-8")
+    with pytest.raises(ProfileIncompleteError):
+        load_or_prompt_profile(spec, non_interactive=True, defaults=False)

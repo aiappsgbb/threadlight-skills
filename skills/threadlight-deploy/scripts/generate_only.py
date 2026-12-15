@@ -1195,11 +1195,21 @@ def render_mcp_entry(project: str, design_tools: list[str], standins: list[dict[
     )
 
 
-def render_dockerignore(knowledge: bool) -> str:
-    """The pilot root .dockerignore (an allowlist), plus the knowledge corpus when the image copies it."""
+def render_dockerignore(knowledge: bool, workspace: bool = False) -> str:
+    """The pilot root .dockerignore (an allowlist), plus the knowledge corpus when the image copies it.
+
+    The chat workspace image builds from the same repo-root context (azure.yaml `context: .`), so the
+    files its Dockerfile copies are allowlisted too when the workspace is generated.
+    """
     text = (PILOT / "dockerignore").read_text(encoding="utf-8")
     if knowledge:
         text = text.replace("!specs/sample-data/**\n", "!specs/sample-data/**\n!specs/knowledge/**\n")
+    if workspace:
+        anchor = "**/__pycache__\n"
+        assert text.count(anchor) == 1, "pilot root dockerignore changed shape"
+        text = text.replace(anchor, "# Chat workspace image (src/workspace/Dockerfile, same repo-root context).\n"
+                            "!src/workspace/requirements.lock\n!src/workspace/app.py\n!src/workspace/static/**\n"
+                            + anchor)
     return text
 
 
@@ -1254,6 +1264,15 @@ _PRIVATE_HOOKS = (
     "hooks:\n"
     "  # Private profile: ACR remote-build access and the operator host key (control plane only).\n"
     "  preprovision:\n    posix:\n      shell: sh\n      run: sh hooks/preprovision.sh\n      continueOnError: false\n",
+)
+# Both profiles: the Container Apps environment region (F-24). The private profile runs it from
+# hooks/preprovision.sh; the Fast-PoC profile runs it as its preprovision hook.
+_ACA_REGION_HOOK = (
+    "hooks:\n",
+    "hooks:\n"
+    "  # Container Apps environment region (F-24): capacity error, an environment stuck in Updating,\n"
+    "  # and the SPEC region policy; moves only the environment through ACA_LOCATION.\n"
+    "  preprovision:\n    posix:\n      shell: sh\n      run: sh hooks/aca-region.sh\n      continueOnError: false\n",
 )
 _PRIVATE_MCP = ("  mcp:\n    host: containerapp\n",
                 "  mcp:\n    host: containerapp\n"
@@ -1328,15 +1347,22 @@ def render_azure_yaml(project: str, agent: str, description: str, voice: dict[st
                 raise WorkspaceError("pilot azure.yaml changed shape; cannot apply the private profile")
             body = body.replace(old, new)
         body = body.replace("\n" + _PRIVATE_HOOKS[0], "\n" + _PRIVATE_HOOKS[1], 1)
+    else:
+        body = body.replace("\n" + _ACA_REGION_HOOK[0], "\n" + _ACA_REGION_HOOK[1], 1)
     if workspace:
         anchor = "\n  __AGENT_NAME__:\n    host: azure.ai.agent\n"
         if body.count(anchor) != 1:
             raise WorkspaceError("pilot azure.yaml changed shape; cannot add the chat workspace")
         body = body.replace(anchor, "\n" + _WORKSPACE_SERVICE + anchor[1:])
     if reuse:
-        if body.count(_REUSE_HOOKS[0]) != 1:
+        run_aca = "      run: sh hooks/aca-region.sh\n"
+        if body.count(_REUSE_HOOKS[0]) != 1 or body.count(run_aca) != 1:
             raise WorkspaceError("pilot azure.yaml changed shape; cannot add the reuse guard")
-        body = body.replace(*_REUSE_HOOKS)
+        # One preprovision hook: the reuse guard first, then the Container Apps region.
+        body = body.replace(run_aca, "      run: sh hooks/reuse-guard.sh && sh hooks/aca-region.sh\n", 1)
+        start = _REUSE_HOOKS[1].index("  preprovision:")
+        end = _REUSE_HOOKS[1].index("  predown:")
+        body = body.replace(_REUSE_HOOKS[0], _REUSE_HOOKS[1][:start] + _REUSE_HOOKS[1][end:], 1)
     desc = json.dumps(description or f"{agent} Foundry hosted agent")
     return header + (
         body.replace("__PROJECT_NAME__", project)
@@ -1740,6 +1766,8 @@ azd env set AZURE_LOCATION eastus2
 azd env set THREADLIGHT_OWNER "<your alias>"
 azd env set THREADLIGHT_PURPOSE "pilot"
 azd env set THREADLIGHT_DISPOSABLE "true"
+# Optional: more tags your environment requires, on every resource and the resource group.
+# azd env set THREADLIGHT_EXTRA_TAGS "project=<name> review-by=<yyyy-mm-dd>"
 azd env set THREADLIGHT_MODEL_GATEWAY {gateway}
 azd provision
 ```
@@ -2061,11 +2089,25 @@ azd env new {project}
 azd env set THREADLIGHT_OWNER "<your alias>"
 azd env set THREADLIGHT_PURPOSE "pilot"
 azd env set THREADLIGHT_DISPOSABLE "true"
+# Optional: more tags your environment requires, on every resource and the resource group.
+# azd env set THREADLIGHT_EXTRA_TAGS "project=<name> review-by=<yyyy-mm-dd>"
 azd up
 ```
 
 Images build remotely in ACR (`remoteBuild: true`), so no local Docker daemon or
 registry login is required.
+
+`hooks/aca-region.sh` runs before every provision. When the Container Apps
+environment region has no capacity (`ManagedEnvironmentCapacityHeavyUsageError`),
+or an environment there stays in a non-terminal state such as `Updating` for more
+than `THREADLIGHT_ACA_STUCK_MINUTES` (default 15; observed in live runs, not
+documented), a `demo-sandbox` or `customer-pilot` moves only that environment
+(`azd env set ACA_LOCATION <region>`, within the SPEC § 12 residency) and records
+it in `specs/region-decisions.md`; `production-bound` stops and asks. Stuck in
+`azd up`: stop it, `az deployment group cancel -g <rg> -n <deployment>`, and run
+`azd up` again. `THREADLIGHT_ACA_CAPACITY_PROBE=off` turns the hook off and
+`azd env set ACA_LOCATION <region>` chooses the region yourself.
+Learn: https://learn.microsoft.com/azure/container-apps/troubleshoot-environment-capacity
 
 ## Before each live demo: warm the MCP server
 
@@ -2115,7 +2157,14 @@ python evals/run_evals.py
 `run_evals.py` reads `evals/eval-config.json` and `evals/eval_dataset.jsonl`,
 runs built-in evaluators plus the SPEC-derived rubric against the hosted agent in
 Foundry and records the eval run id in `specs/foundry-package-manifest.json`.
-`python evals/run_evals.py --dry-run` prints the request offline.
+`python evals/run_evals.py --dry-run` prints the request offline. A 429 is retried
+with backoff and half the rows per run (bounded; `THREADLIGHT_EVAL_BATCH_ROWS`,
+`THREADLIGHT_EVAL_RETRIES`); a service 500 is retried once, then reported as
+`service_error` (exit 2), not as a failed gate. The judge is
+`THREADLIGHT_EVAL_JUDGE_MODEL`, else SPEC `eval_judge_deployment`, else the fixed
+model deployment; a connected model (`<connection>/<deployment>`) judges the
+built-in evaluators only, so the SPEC rubric then stops before the run and asks
+for a judge deployment.
 
 ## Delivery gate
 
@@ -2556,6 +2605,10 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
     )
     cfg = build_eval_config(agent, rules, scen, business_rule_bodies(spec),
                             agent_kind="foundry-harness" if harness else "foundry-hosted")
+    # The design-time judge decision (SPEC § 11b, Citadel model-path gate): a deployment in this project.
+    judge_declared = _spec_scalar(spec, "eval_judge_deployment")
+    if judge_declared:
+        cfg["judge_model"] = judge_declared.strip("`")
     dataset = "".join(
         json.dumps({k: s[k] for k in ("id", "query", "expected", "business_rules", "category")}) + "\n"
         for s in scen
@@ -2636,9 +2689,16 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         reuse_parameters(params, reuse)
     # Parameters of the pilot templates (lot L4): Full-mode ops alerts to the SPEC § 12 incident
     # owner, and document attack detection on the model guardrail for grounded pilots.
-    if full_mode(spec):
+    # A demo sandbox without an on-call mailbox keeps them off (an empty mailbox fails azd up);
+    # `azd env set THREADLIGHT_OPS_ALERTS true` with THREADLIGHT_ALERT_EMAIL turns them on.
+    owner = incident_owner(spec)
+    if full_mode(spec) and deployment_target(spec) == "demo-sandbox" and not owner:
+        deferred_extra += ("| Ops alerts | off (demo sandbox) | No on-call mailbox in SPEC § 12 `incident_owner`, so "
+                           "the ops alerts stay off for this demo. To turn them on: `azd env set "
+                           "THREADLIGHT_ALERT_EMAIL <mailbox>` and `azd env set THREADLIGHT_OPS_ALERTS true` before "
+                           "`azd provision`. |\n")
+    elif full_mode(spec):
         params["parameters"]["enableOpsAlerts"] = {"value": "${THREADLIGHT_OPS_ALERTS=true}"}
-        owner = incident_owner(spec)
         if owner:
             params["parameters"]["alertEmail"] = {"value": f"${{THREADLIGHT_ALERT_EMAIL={owner}}}"}
         else:
@@ -2724,9 +2784,10 @@ def generate(project_dir: Path, force: bool, profile: str = "fast-poc", gateway:
         "azure.yaml": render_azure_yaml(project, agent, description, voice, builtin_tools, profile,
                                         governed_tools=gateway_write, workspace=workspace, reuse=bool(reuse),
                                         protocol=protocol, citation_check=citation_env),
-        ".dockerignore": render_dockerignore(bool(standins) and has_corpus),
+        ".dockerignore": render_dockerignore(bool(standins) and has_corpus, workspace=workspace),
         "hooks/postdeploy.sh": (PILOT / "hooks" / "postdeploy.sh").read_text(encoding="utf-8"),
         "hooks/postprovision.sh": (PILOT / "hooks" / "postprovision.sh").read_text(encoding="utf-8"),
+        "hooks/aca-region.sh": (PRIVATE_INFRA / "hooks" / "aca-region.sh").read_text(encoding="utf-8"),
         "infra/main.parameters.json": json.dumps(params, indent=2) + "\n",
         "src/agent/container.py": (GHCP / "container.py").read_text(encoding="utf-8"),
         "src/agent/Dockerfile": (sdk_packaging / "Dockerfile").read_text(encoding="utf-8"),

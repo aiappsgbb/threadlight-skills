@@ -73,6 +73,7 @@
     "monthlyBudget": {
       "value": "${THREADLIGHT_MONTHLY_BUDGET=0}"
     },
+    "extraTags": { "value": "${THREADLIGHT_EXTRA_TAGS=}" },
     "tags": {
       "value": {
         "owner": "${THREADLIGHT_OWNER}",

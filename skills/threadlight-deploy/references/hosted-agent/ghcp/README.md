@@ -221,7 +221,7 @@ hosted agent on Foundry plus the mock MCP server on Azure Container Apps.
 |---|---|
 | `azure.yaml` | `azure.ai.agent` + `containerapp` services, both `remoteBuild: true`; `postdeploy` hook |
 | `infra/main.bicep` | Foundry account + project (system identity), model deployment, ACR, ACA, Log Analytics; every role assigned by GUID, including the deployer's Foundry User (`53ca6127-db72-4b80-b1b0-d745d6d5456d`) at project scope and at account scope (Foundry evaluations call the judge model on the account endpoint); the App Insights project connection (category `AppInsights`) that makes Foundry inject `APPLICATIONINSIGHTS_CONNECTION_STRING` into the hosted agent; `tags` parameter |
-| `infra/main.parameters.json` | tags from `THREADLIGHT_OWNER`, `THREADLIGHT_PURPOSE`, `THREADLIGHT_DISPOSABLE` azd env values |
+| `infra/main.parameters.json` | tags from `THREADLIGHT_OWNER`, `THREADLIGHT_PURPOSE`, `THREADLIGHT_DISPOSABLE` azd env values, plus `THREADLIGHT_EXTRA_TAGS` (`"k=v k2=v2"`, merged into every resource and the resource group) |
 | `mcp/Dockerfile`, `mcp/server.py`, `mcp/requirements.lock` | MCR base, exact hashed `mcp==1.30.0` (`--require-hashes`; mcp 2.x removes `mcp.server.fastmcp`), `SAMPLE_DATA_DIR` env (no path walk), `tool=` log lines for server-side proof |
 | `dockerignore` | allowlist root `.dockerignore` (repo-root build context exceeds the ACR tar limit otherwise) |
 | `hooks/postdeploy.sh` | grants the agent identity Cognitive Services OpenAI User by GUID on the Foundry account (least privilege for inference) |

@@ -824,6 +824,25 @@ def test_full_mode_never_invents_an_alert_mailbox(tmp_path: Path, owner: str):
     assert "THREADLIGHT_ALERT_EMAIL" in deferred
 
 
+DEMO_POSTURE = FULL_POSTURE.replace("customer-pilot", "demo-sandbox")
+
+
+@pytest.mark.parametrize("owner", ["TBD", ""])
+def test_demo_sandbox_without_a_mailbox_keeps_ops_alerts_off(tmp_path: Path, owner: str):
+    """Live run 15/12 B2: alerts on with an empty mailbox failed azd up (EmailAddressIsNotValid) in a demo."""
+    params, deferred = _gen_params(tmp_path, FIXTURE, DEMO_POSTURE.format(owner=owner))
+    assert params["enableOpsAlerts"] == {"value": "${THREADLIGHT_OPS_ALERTS=false}"}
+    assert params.get("alertEmail", {"value": "${THREADLIGHT_ALERT_EMAIL=}"})["value"] == "${THREADLIGHT_ALERT_EMAIL=}"
+    assert "Ops alerts mailbox" not in deferred
+    assert "azd env set THREADLIGHT_OPS_ALERTS true" in deferred  # the explicit override stays
+
+
+def test_demo_sandbox_with_a_mailbox_turns_ops_alerts_on(tmp_path: Path):
+    params, _ = _gen_params(tmp_path, FIXTURE, DEMO_POSTURE.format(owner="oncall@contoso.example"))
+    assert params["enableOpsAlerts"] == {"value": "${THREADLIGHT_OPS_ALERTS=true}"}
+    assert params["alertEmail"] == {"value": "${THREADLIGHT_ALERT_EMAIL=oncall@contoso.example}"}
+
+
 def test_fast_poc_keeps_ops_alerts_and_document_attack_detection_off(tmp_path: Path):
     params, _ = _gen_params(tmp_path, FIXTURE)
     # Absent here, or the L4 template defaults (false / empty) after integration.
@@ -835,3 +854,13 @@ def test_fast_poc_keeps_ops_alerts_and_document_attack_detection_off(tmp_path: P
 def test_grounded_pilot_enables_document_attack_detection(tmp_path: Path):
     params, _ = _gen_params(tmp_path, FIXTURE.parent / "design-owned-mcp")
     assert params["enableDocumentAttackDetection"] == {"value": "${THREADLIGHT_DOCUMENT_ATTACK_DETECTION=true}"}
+
+
+def test_a_declared_eval_judge_deployment_reaches_the_eval_config(tmp_path: Path):
+    """Live run 15/12 B8: a Citadel-only account had no judge; the design decision is carried to run_evals."""
+    project = tmp_path / FIXTURE.name
+    shutil.copytree(FIXTURE, project)
+    spec = project / "specs" / "SPEC.md"
+    spec.write_text(spec.read_text(encoding="utf-8") + "\n```yaml\neval_judge_deployment: judge-luna\n```\n", encoding="utf-8")
+    assert _run([str(GENERATOR), "--project", str(project)], tmp_path).returncode == 0
+    assert json.loads((project / "evals" / "eval-config.json").read_text())["judge_model"] == "judge-luna"

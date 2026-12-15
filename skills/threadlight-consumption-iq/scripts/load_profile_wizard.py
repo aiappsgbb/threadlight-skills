@@ -33,6 +33,7 @@ be a no-op (no SPEC mutation, no prompts).
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -128,11 +129,50 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
 # ---------------------------------------------------------------------------
 
 
+def deployment_target(spec_text: str) -> str | None:
+    """SPEC § 11f ``deployment_target`` (demo-sandbox | customer-pilot | production-bound), or None."""
+    m = re.search(r"^\s*deployment_target:\s*`?(demo-sandbox|customer-pilot|production-bound)`?\s*(?:#.*)?$",
+                  spec_text, re.MULTILINE)
+    return m.group(1) if m else None
+
+
+def fill_defaults(profile: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Fill missing fields with the wizard's own defaults, without asking; return the filled field names."""
+    applied: list[str] = []
+    if not profile.get("workload_class"):
+        profile["workload_class"] = _WORKLOAD_CLASSES[0]
+        applied.append("workload_class")
+    defaults = _DEFAULTS.get(profile["workload_class"], _DEFAULTS["chat-agent"])
+    for key, value in defaults.items():
+        if profile.get(key) is None or profile.get(key) == "":
+            profile[key] = value
+            applied.append(key)
+    if profile.get("peak_requests_per_second") is None:
+        divisor = 8 * 3600 if profile.get("business_hours_only", True) else 24 * 3600
+        pcs, ars = profile.get("peak_concurrent_sessions") or 0, profile.get("avg_requests_per_session") or 0
+        profile["peak_requests_per_second"] = round(pcs * ars / divisor, 4) if (pcs and ars) else 0.0
+        applied.append("peak_requests_per_second")
+    constraints = profile.get("declared_constraints")
+    constraints = constraints if isinstance(constraints, dict) else {}
+    for key, value in (("max_p95_latency_ms", 2500), ("min_redundancy", "zone-redundant")):
+        if constraints.get(key) in (None, ""):
+            constraints[key] = value
+            applied.append(key)
+    profile["declared_constraints"] = constraints
+    return profile, applied
+
+
 def load_or_prompt_profile(
     spec_path: Path,
     non_interactive: bool = False,
+    defaults: bool | None = None,
 ) -> dict[str, Any]:
-    """Read SPEC § 12; prompt for any missing fields; write back."""
+    """Read SPEC § 12; prompt for any missing fields; write back.
+
+    ``defaults`` None (auto): a demo sandbox (SPEC § 11f ``deployment_target: demo-sandbox``) gets the
+    wizard defaults without a question, recorded in SPEC § 12 as ``profile_source: wizard-defaults``.
+    True forces the defaults; False asks even in a demo (the SE wants a real cost projection).
+    """
     if not spec_path.exists():
         raise FileNotFoundError(f"SPEC not found: {spec_path}")
 
@@ -143,6 +183,17 @@ def load_or_prompt_profile(
 
     if not missing:
         # Complete — return immediately; do NOT re-write the SPEC (idempotent).
+        return profile
+
+    if defaults is None:
+        defaults = deployment_target(text) == "demo-sandbox"
+    if defaults:
+        profile, applied = fill_defaults(profile)
+        profile["profile_source"] = "wizard-defaults"
+        _write_back(spec_path, _serialize_section_12(profile))
+        print("load_profile: wizard defaults applied without asking (demo sandbox): " + ", ".join(applied)
+              + "; recorded in SPEC § 12 as profile_source: wizard-defaults. For a real cost projection "
+              "re-run with --ask.", file=sys.stderr)
         return profile
 
     if non_interactive:

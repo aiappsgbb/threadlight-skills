@@ -13,7 +13,7 @@ description: >-
   microsoft-foundry), a standalone AI Gateway or token limit policy (use
   azure-aigateway).
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
   provenance: "awesome-gbb@7f1de882 (MIT) — see PROVENANCE.md"
 ---
 
@@ -320,6 +320,16 @@ az deployment sub create `
 
 ### 5. Verify
 
+With `useTargetAzureKeyVault = false` (Option C), first run the scripted record
+purge in [Option C](#option-c-direct-output-cicd-pipelines): the APIM key is in
+the deployment record outputs until it is deleted.
+
+For a Threadlight pilot whose model traffic must go through the hub, record the
+hub's App Insights for the post-deploy NET-502 proof (threadlight-auto hands off a
+`gateway_trace` stage after Invoke and before Evals):
+`azd env set THREADLIGHT_GATEWAY_APPINSIGHTS <hub App Insights resource id>`
+(read access to it is enough: the collector runs one read-only KQL query).
+
 ```powershell
 # Check APIM product
 az apim product list `
@@ -505,19 +515,30 @@ $creds = $output | Where-Object { $_.code -eq 'LLM' }
 > subscription-scope deployment **and** of its nested deployments, and it
 > stays readable in the deployment history by anyone with read access to
 > those scopes after the pipeline finishes. **For Threadlight pilots Key Vault
-> is mandatory** (`useTargetAzureKeyVault = true`). If a pilot already ran
-> Option C, delete the deployment records right after retrieving the key and
-> verify they are gone:
+> is mandatory** (`useTargetAzureKeyVault = true`). When a pilot runs Option C
+> anyway (the 2026-12-15 live run did, and the key was still in the record
+> outputs), the next step after a successful deploy and after reading the key
+> is scripted, never optional:
 >
 > ```bash
-> az deployment sub delete --name myteam-myagent-dev   # removes the history record, not the resources
-> az deployment sub list --query "[?contains(name, 'myteam-myagent')].name" -o tsv
-> az deployment group list --subscription <HUB-SUBSCRIPTION-ID> --resource-group <HUB-APIM-RG> \
->   --query "[?contains(name, 'myteam-myagent')].name" -o tsv   # nested records; delete with az deployment group delete
+> python references/python/purge_deployment_record.py --deployment-name myteam-myagent-dev \
+>   --hub-subscription <HUB-SUBSCRIPTION-ID> --hub-resource-group <HUB-APIM-RG>
 > ```
 >
-> Both lists must come back empty for the contract's deployments; repeat for
-> every resource group that received a nested deployment.
+> It deletes the subscription-scope record (`az deployment sub delete`: the
+> history entry, not the resources) and the nested records whose name contains
+> the deployment name in each hub resource group given, then verifies with
+> `az deployment sub show` (must return DeploymentNotFound) and
+> `az deployment group list` (must be empty). It names the secret output paths
+> it found, never their values, and exits 1 if anything is still there. Repeat
+> `--hub-resource-group` for every resource group that received a nested
+> deployment. The agent runs it right after the deploy; the contract is not
+> done until it exits 0. Manual equivalent, when Python is not available:
+> `az deployment sub delete --name <name>`, then `az deployment sub show --name <name>`
+> must fail with DeploymentNotFound, and both
+> `az deployment sub list --query "[?contains(name, '<name>')].name" -o tsv` and
+> `az deployment group list --subscription <HUB-SUBSCRIPTION-ID> --resource-group <HUB-APIM-RG> --query "[?contains(name, '<name>')].name" -o tsv`
+> must come back empty (delete nested records with `az deployment group delete`).
 
 ---
 
@@ -1083,6 +1104,7 @@ with Citadel.
 - [ ] Customize product policy XML (or use default)
 - [ ] Run `what-if` to preview changes
 - [ ] Deploy with `az deployment sub create`
+- [ ] Option C (`useTargetAzureKeyVault = false`) only: `references/python/purge_deployment_record.py` exited 0 right after the deploy (record deleted, `az deployment sub show` returns DeploymentNotFound)
 - [ ] Verify APIM product and subscription created
 - [ ] Verify secrets in Key Vault (if applicable)
 - [ ] Verify Foundry connection (if applicable)

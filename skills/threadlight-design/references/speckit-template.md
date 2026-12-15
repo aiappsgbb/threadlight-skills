@@ -1281,7 +1281,12 @@ customer_context:
   workiq: auto | skip          # skip = expert opt-out (or "skip Work IQ" in the brief)
   status: used | skipped-by-request | unavailable | consent-needed | not-applicable
   status_note: ""              # e.g. "workiq server not configured", "admin consent required"
+  found: 0                     # findings Work IQ returned
+  kept: 0                      # about the named customer or process (shown to the SE)
 ```
+
+**Discarded**: [n] findings not about the named customer or process (other
+engagements or generic documents; never listed or recorded).
 
 **From Work IQ** (confirmed by the SE unless marked otherwise)
 

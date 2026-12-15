@@ -16,7 +16,7 @@ description: >
   DO NOT USE FOR: per-stage control (use threadlight-design / -deploy /
   -safe-check directly), production CI/CD, Foundry autopilot (use threadlight-deploy).
 metadata:
-  version: "1.10.0"
+  version: "1.11.0"
 ---
 
 # `threadlight-auto` — Full-auto Threadlight driver
@@ -491,7 +491,7 @@ probes ran) and writes the plan plus a `run` block to
 
 | Status line | Exit | What you do |
 |---|---|---|
-| `STATUS: waiting on <stage> \| next step: <skill>: <what> ; then …` | 3 | Run that skill (`run.skill`, `run.do`). When `run.complete_with` is set (governed `deploy`, `governed_actions_gate`, `governance_probe`), run it after the skill succeeds, for example `orchestrator.py --complete-stage deploy --run`. Then call `--run` again (`run.then` is the exact command). |
+| `STATUS: waiting on <stage> \| next step: <skill>: <what> ; then …` | 3 | Run that skill (`run.skill`, `run.do`). When `run.complete_with` is set (`deploy`, `governed_actions_gate`, `governance_probe`), run it after the skill succeeds, for example `orchestrator.py --complete-stage deploy --run`: for `deploy` it records the deploy time `cost_projection` compares with (`cost_projection.last_deploy_at` in `.threadlight/auto-state.json`; the generated postdeploy hook also sets `AZURE_LAST_DEPLOY_AT`), and when governed the attempt record. Then call `--run` again (`run.then` is the exact command). |
 | `STATUS: blocked at <stage> \| next step: <fix>` | 1 | Show the fix line to the SE, apply it, call `--run` again. A preflight gap prints one `✗ <probe>: … → fix: …` line per gap. |
 | `STATUS: done \| demo: https://<WORKSPACE_FQDN>/` | 0 | Give the closing report below. |
 
@@ -552,7 +552,8 @@ when ALL conditions hold:
 | Local-test | `specs/SPEC.md` exists AND `src/agent/container.py` runs locally (optional stage; skipped on freshness if SPEC unchanged) |
 | Deploy | `azure.yaml` + `infra/main.bicep` exist AND `azd env get-values \| grep -q AGENT_FQDN` AND first-listed agent `status: active` via `azd ai agent show` |
 | Safe-check | `tests/postdeploy-manifest.json` has a fresh RFC3339 `checked_at` (`< 24 h` old) and valid JSON with `phase=post-deploy` and `gaps=[]`; `docs/safe-check-post.md` is optional human-readable evidence only |
-| Cost-projection | SPEC § 12 `load_profile{}` is complete (all required keys filled, no `TBD` placeholders) AND `specs/cost-manifest.json.schema_version` starts with `1.` AND `generated_at > AZURE_LAST_DEPLOY_AT` (the planner trusts `specs/cost-manifest.json.generated_at` vs `AZURE_LAST_DEPLOY_AT`; `.threadlight/auto-state.json[cost_projection].passed_at` is recorded for audit/echo only and is not used as a skip gate) |
+| Cost-projection | SPEC § 12 `load_profile{}` is complete (all required keys filled, no `TBD` placeholders) AND `specs/cost-manifest.json.schema_version` starts with `1.` AND `generated_at > AZURE_LAST_DEPLOY_AT` (the planner trusts `specs/cost-manifest.json.generated_at` vs `AZURE_LAST_DEPLOY_AT`; `.threadlight/auto-state.json[cost_projection].passed_at` is recorded for audit/echo only and is not used as a skip gate). The deploy time comes from `cost_projection.last_deploy_at` (written by `--complete-stage deploy`, or by `--run` when the deploy handoff comes back done) or `AZURE_LAST_DEPLOY_AT` (set by the generated postdeploy hook). A demo sandbox's `load_profile{}` gets the wizard defaults without a question (`profile_source: wizard-defaults` in SPEC § 12); the questions are asked only for `customer-pilot`/`production-bound`, or when the SE asks for a cost projection (`--ask`) |
+| Gateway trace (NET-502, only with a mandatory model gateway: SPEC § 11b hub with model traffic, or a private-profile `model_gateway`) | Runs after Invoke, before Evals. `evidence/gateway-trace.json` (`threadlight-gateway-trace/v1`) captured after the last deploy. The handoff runs `threadlight-production-ready` `scripts/collect_gateway_trace.py --from-azd --latest` (inputs: `APPLICATIONINSIGHTS_RESOURCE_ID`, `THREADLIGHT_GATEWAY_APPINSIGHTS` = the hub's App Insights, `THREADLIGHT_AGENT_ROLE` from `--list-roles`). A collected but uncorrelated trace does not stall the run: it is the NET-502 must-fix finding |
 | Evals (Discover) | `specs/evals-manifest.json` has schema `threadlight-evals-manifest/v1`, a parseable `captured_at`, and a known verdict (`comprehensive` / `partial` / `offline-only` / `none`) captured `< 24 h` ago (re-runs when a fresh deploy/invoke cascades) |
 | Red-team (Discover) | `specs/redteam-manifest.json` has schema `threadlight-redteam-manifest/v1`, a parseable `captured_at`, and a known verdict (`hardened` / `partial` / `vulnerable`) captured `< 24 h` ago |
 | Govern (before deploy when selected) | `specs/governance-manifest.json` validates against the shared binding schema and exact current contract/source hashes |
@@ -742,8 +743,20 @@ covered in [`threadlight-deploy` § Deploy-time failure-mode index](../threadlig
 ### Region fallback policy
 
 A region change is proportionate to the project, never the same for all of them
-(F-03 here; the private profile's Container Apps environment fallback, deploy
-failure mode F-24, uses the same rule in `hooks/preprovision.sh`):
+(F-03 here; the Container Apps environment fallback, deploy failure mode F-24,
+uses the same rule in the generated `hooks/aca-region.sh`, which runs before every
+provision in both profiles and moves only the environment through `ACA_LOCATION`).
+F-24 has two signals: the create fails with `ManagedEnvironmentCapacityHeavyUsageError`
+([Learn](https://learn.microsoft.com/azure/container-apps/troubleshoot-environment-capacity):
+"Try another supported region" when residency allows, or retry later), or the
+create is accepted and the environment stays in a non-terminal state such as
+`Updating` past `THREADLIGHT_ACA_STUCK_MINUTES` (default 15; observed in the
+2026-12-15 live run, not documented). The preflight `aca_capacity` probe reports
+both, and `--run` applies the fallback automatically for `demo-sandbox` and
+`customer-pilot` (it runs `hooks/aca-region.sh` and re-hands deploy), and stops
+with the question for `production-bound` or an undeclared target. The fix line
+stays inside the declared residency. Expert path unchanged:
+`THREADLIGHT_ACA_CAPACITY_PROBE=off`, or `azd env set ACA_LOCATION <region>` yourself.
 
 | Input (authority order) | Value | Fallback |
 |---|---|---|

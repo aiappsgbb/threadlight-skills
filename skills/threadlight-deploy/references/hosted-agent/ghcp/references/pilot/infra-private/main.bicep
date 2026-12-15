@@ -38,6 +38,9 @@ param location string = resourceGroup().location
 @description('Extra tags (for example owner, purpose, disposable). Merged with azd-env-name.')
 param tags object = {}
 
+@description('More tags as space-separated key=value pairs, from azd env THREADLIGHT_EXTRA_TAGS (for example "project=hr-demo review-by=2027-01-31"). Merged into every resource and the resource group; they win over tags.')
+param extraTags string = ''
+
 @description('Deployer principal object ID (azd sets AZURE_PRINCIPAL_ID). Gets Foundry User at project and account scope.')
 param principalId string = ''
 
@@ -149,7 +152,15 @@ param alertEmail string = ''
 param monthlyBudget int = 0
 
 var token = uniqueString(subscription().id, resourceGroup().id, environmentName)
-var allTags = union(tags, { 'azd-env-name': environmentName })
+var extraTagPairs = filter(split(trim(extraTags), ' '), pair => contains(pair, '=') && !startsWith(pair, '='))
+var extraTagObject = toObject(extraTagPairs, pair => split(pair, '=')[0], pair => substring(pair, indexOf(pair, '=') + 1))
+var allTags = union(tags, extraTagObject, { 'azd-env-name': environmentName })
+
+// The resource group azd created gets the same tags (its own tags are kept), only when extra tags are set.
+resource resourceGroupTags 'Microsoft.Resources/tags@2021-04-01' = if (!empty(extraTagObject)) {
+  name: 'default'
+  properties: { tags: union(resourceGroup().?tags ?? {}, allTags) }
+}
 // Network: created here, or a landing-zone VNet the platform team vended.
 var landingZone = !empty(existingVnetId)
 var vnetId = landingZone ? existingVnetId : resourceId('Microsoft.Network/virtualNetworks', 'vnet-${token}')

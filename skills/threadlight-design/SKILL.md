@@ -16,7 +16,7 @@ description: >
   DO NOT USE FOR: running existing skills, executing code, deploying (use threadlight-deploy),
   general Q&A, internal Microsoft tooling automation, generic chatbot prototyping.
 metadata:
-  version: "1.19.0"
+  version: "1.20.0"
 ---
 
 # Threadlight Design
@@ -639,15 +639,26 @@ customer or a process.
 1. **Opt-out first.** Skip this step when the SE says "skip Work IQ" (or
    "no Work IQ"), when SPEC § 13 already has `customer_context.workiq: skip`,
    or when threadlight-auto passes `workiq: skip`. Record
-   `status: skipped-by-request` and go to step 4. A brief that names neither a
+   `status: skipped-by-request` and go to step 5. A brief that names neither a
    customer nor a process gets `status: not-applicable`.
 2. **Query the `workiq` MCP server** (Microsoft 365 Copilot data the SE can
-   already see) for meetings, mails, chats and documents about the customer or
-   process. Ask for: the business process, its users, the systems involved,
-   constraints (regulatory, security, timing), the data available and the
-   success criteria. Keep each question narrow and name the customer and process
-   in it.
-3. **Show what was found and ask the SE to confirm it**, one row per finding:
+   already see) for meetings, mails, chats and documents, asking only about the
+   named customer or process. Ask for: the business process, its users, the
+   systems involved, constraints (regulatory, security, timing), the data
+   available and the success criteria. Keep each question narrow and name the
+   customer and process in it; never ask a generic question ("HR policies",
+   "procurement") that pulls in other engagements.
+3. **Discard before showing.** Work IQ also returns other engagements and
+   generic documents (live run 2026-12-15: 23 findings for an internal demo, 2
+   relevant). Discard every finding that does not mention the named customer or
+   the exact process. With no customer named (an internal demo), keep only the
+   findings clearly about this demo or process; if none is left, report
+   "nothing specific found" and continue with the brief. Count the discarded
+   rows; never show, paraphrase or record them. Never surface another
+   customer's name or details, not even as the reason for a discard.
+4. **Show what was kept and ask the SE to confirm it**: only the kept rows,
+   one row per finding, plus one line with the number of discarded rows
+   ("12 found, 2 kept, 10 discarded: other engagements or generic"). Each row:
    the fact as a short paraphrase, its source type (meeting, mail, chat or
    document) and what it changes in the SPEC. The SE confirms, corrects or drops
    each row in one answer; only confirmed rows reach the SPEC.
@@ -660,14 +671,14 @@ customer or a process.
      needs consent, say so in one line, record `status: unavailable` or
      `status: consent-needed`, and continue with the brief alone. Never stop the
      design for it.
-4. **Ask only what is still missing**: the questions whose answer changes what
+5. **Ask only what is still missing**: the questions whose answer changes what
    gets built (tools, data, channel, network, actions, success criteria) and
    that neither the brief nor a confirmed finding answers. Ask them in one batch.
    For everything else apply the defaults (including the *Demo brief defaults*
    above) and list the defaults chosen.
-5. **Report it** in the SPEC § 13 *Customer context report*: the Work IQ
-   status, what came from Work IQ (with source type and confirmation), what was
-   asked and what was defaulted. Show the same three lists to the SE at the end
+6. **Report it** in the SPEC § 13 *Customer context report*: the Work IQ
+   status, what came from Work IQ (with source type and confirmation), how many
+   findings were discarded, what was asked and what was defaulted. Show the same three lists to the SE at the end
    of the run. Step 1.5 and Step 2 do not re-ask anything this step settled.
 
 ### Step 1.5: Audience & Presentation Context (Full mode only — ask-once round)
@@ -940,6 +951,18 @@ The two choices, recorded in § 11b with `copilot_sdk_route_source: user` and
 
 Never choose for the SE, and never resolve the stop by quietly dropping
 `model_traffic_via_hub`.
+
+In the same stop, when the project has no direct model deployment, ask for the
+**eval judge** (live run 2026-12-15: a Citadel-only account left the judge
+without a model, found only at the eval stage). Foundry evaluations take a
+connected model `<connection>/<deployment>` for AI-assisted evaluators (preview,
+Chat Completions only:
+[connected models in cloud evaluations](https://learn.microsoft.com/azure/foundry/observability/how-to/evaluate-admin-connected-models));
+the SPEC rubric's `score_model` grader has no documented connected-model
+support. Record the answer in § 11b: `eval_judge_deployment: <deployment>` (a
+judge deployment in the spoke project; judge traffic bypasses the hub), or
+`eval_judge_deployment: none` (built-in evaluators through the connection; the
+SPEC rubric stays unscored and the Foundry package stays INCOMPLETE).
 
 #### Pre-generation confirmation (Full mode only)
 

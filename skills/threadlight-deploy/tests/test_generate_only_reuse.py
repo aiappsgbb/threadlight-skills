@@ -98,8 +98,9 @@ def test_reused_resources_survive_azd_down(tmp_path):
     project = _ok(_copy(tmp_path), tmp_path, *REUSE, "--existing-search", SEARCH_ID)
     yaml = pytest.importorskip("yaml")
     hooks = yaml.safe_load((project / "azure.yaml").read_text())["hooks"]
-    for hook in ("preprovision", "predown"):
-        assert hooks[hook]["posix"]["run"] == "sh hooks/reuse-guard.sh", hook
+    assert hooks["predown"]["posix"]["run"] == "sh hooks/reuse-guard.sh"
+    # The guard runs first, then the Container Apps region hook (live run 15/12, F-24).
+    assert hooks["preprovision"]["posix"]["run"] == "sh hooks/reuse-guard.sh && sh hooks/aca-region.sh"
     guard = (project / "hooks" / "reuse-guard.sh").read_text()
     assert "rg-shared-foundry" in guard and "rg-shared-search" in guard and "AZURE_RESOURCE_GROUP" in guard
     rows = (project / "specs" / "deferred-steps.md").read_text()

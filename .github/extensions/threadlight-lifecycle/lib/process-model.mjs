@@ -119,6 +119,16 @@ export const STAGE_CATALOG = deepFreeze({
     headline: "Live and verified — demo scenarios not yet run",
     why: "Threadlight runs the scenarios from chat against the live agent once you confirm.",
   },
+  gateway_trace: {
+    milestone: "verify",
+    live: true,
+    done: "proven",
+    title: "Prove the model gateway path",
+    action: "Collect the gateway trace",
+    need: "The mandatory model gateway hasn't been proven with a correlated trace.",
+    headline: "Live — model gateway path not yet proven",
+    why: "Threadlight runs this from chat with a read-only App Insights query after one demo answer.",
+  },
   agentops: {
     milestone: "evaluate",
     live: true,

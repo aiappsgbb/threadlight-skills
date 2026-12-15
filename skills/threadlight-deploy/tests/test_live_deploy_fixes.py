@@ -221,6 +221,91 @@ def test_eval_poll_retries_transient_connection_errors():
         poll(always, types.SimpleNamespace(id="r", status="queued"), "e", sleep=lambda _s: None)
 
 
+# --- Live run 15/12: rubric eval runs at low TPM, service 500s, Citadel-only judges ----
+
+def _run_evals_ns() -> dict:
+    namespace: dict = {"__name__": "run_evals_under_test", "__file__": str(RUN_EVALS)}
+    exec(compile(RUN_EVALS.read_text(), str(RUN_EVALS), "exec"), namespace)
+    return namespace
+
+
+def _fake_client(script):
+    """Each eval run created consumes one scripted outcome: (status, run error, per-row error or None)."""
+    created = []
+
+    def create(eval_id, name, data_source):
+        rows = [c["item"] for c in data_source["source"]["content"]]
+        status, error, row_error = script[len(created)]
+        run = types.SimpleNamespace(id=f"run{len(created)}", status=status, error=error, rows=rows,
+                                    row_error=row_error)
+        created.append(run)
+        return run
+
+    def items(run_id, eval_id):
+        run = next(r for r in created if r.id == run_id)
+        out = []
+        for row in run.rows:
+            result = ({"name": "rubric", "score": None, "sample": {"error": {"message": run.row_error}}}
+                      if run.row_error else {"name": "rubric", "score": 4})
+            out.append({"datasource_item": row, "results": [result]})
+        return out
+
+    runs = types.SimpleNamespace(create=create, retrieve=lambda run_id, eval_id: None,
+                                 output_items=types.SimpleNamespace(list=items))
+    return types.SimpleNamespace(evals=types.SimpleNamespace(runs=runs)), created
+
+
+CFG = {"target": {"type": "azure_ai_agent", "name": "a"}, "builtin_evaluators": [],
+       "custom_rubric_evaluators": [{"name": "rubric", "system_prompt": "s", "user_prompt": "u", "threshold": 3}]}
+ROWS = [{"query": f"q{i}"} for i in range(8)]
+RATE = "Error code: 429 - gpt-6-luna in swedencentral have exceeded token rate limit"
+
+
+def test_rubric_rows_hit_by_429_are_retried_in_smaller_batches_with_backoff():
+    ns = _run_evals_ns()
+    client, created = _fake_client([("completed", None, RATE), ("completed", None, None),
+                                    ("completed", None, None)])
+    waits = []
+    out = ns["run_batches"](client, "e", CFG, ROWS, sleep=waits.append, poll=lambda c, r, e: r)
+    assert [len(r.rows) for r in created] == [8, 4, 4]  # lower concurrency: half the rows per run
+    assert waits and waits[0] >= 30 and out["unresolved"] == set()
+    summary = ns["summarize"](out["items"])
+    assert summary["rubric"] == {"scored": 8, "errored": 0, "scores": [4] * 8}
+
+
+def test_429_retries_are_bounded():
+    ns = _run_evals_ns()
+    client, created = _fake_client([("completed", None, RATE)] * 20)
+    out = ns["run_batches"](client, "e", CFG, ROWS, sleep=lambda _s: None, poll=lambda c, r, e: r, retries=2)
+    assert len(created) <= 7 and out["unresolved"] == {"rate_limit"}
+
+
+def test_a_service_500_is_retried_once_then_reported_as_a_service_error(tmp_path):
+    ns = _run_evals_ns()
+    boom = {"code": "server_error", "message": "Evaluation failed with AOAI error: Error code: 500"}
+    client, created = _fake_client([("failed", boom, None), ("failed", boom, None)])
+    out = ns["run_batches"](client, "e", CFG, ROWS, sleep=lambda _s: None, poll=lambda c, r, e: r)
+    assert len(created) == 2 and out["unresolved"] == {"service"}
+    client, created = _fake_client([("failed", boom, None), ("completed", None, None)])
+    out = ns["run_batches"](client, "e", CFG, ROWS, sleep=lambda _s: None, poll=lambda c, r, e: r)
+    assert len(created) == 2 and out["unresolved"] == set()
+    text = RUN_EVALS.read_text()
+    assert "service_error" in text and "not a failed gate" in text
+
+
+def test_a_connected_model_judge_scores_builtins_and_stops_early_for_the_rubric():
+    ns = _run_evals_ns()
+    cfg = {**CFG, "builtin_evaluators": [{"evaluator_name": "builtin.coherence"}]}
+    criteria = ns["testing_criteria"]({**cfg, "custom_rubric_evaluators": []}, "citadel-conn/gpt-6-luna")
+    assert criteria[0]["initialization_parameters"] == {"model": "citadel-conn/gpt-6-luna"}
+    assert ns["testing_criteria"](cfg, "judge-direct")[0]["initialization_parameters"] == {
+        "deployment_name": "judge-direct"}
+    with pytest.raises(SystemExit) as stop:
+        ns["check_judge"](cfg, "citadel-conn/gpt-6-luna")
+    assert "evaluate-admin-connected-models" in str(stop.value) and "THREADLIGHT_EVAL_JUDGE_MODEL" in str(stop.value)
+    ns["check_judge"](cfg, "judge-direct")
+
+
 # --- 4/5. Pilot infra: account-scope Foundry User and the App Insights connection ----
 
 def test_pilot_bicep_grants_deployer_foundry_user_at_account_scope():

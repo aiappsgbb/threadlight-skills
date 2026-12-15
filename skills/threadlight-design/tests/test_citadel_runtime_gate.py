@@ -99,3 +99,10 @@ def test_step_1_5_asks_the_private_demo_access_path_and_template_13_records_it()
     assert "§ 13" in step
     s13 = _section(TEMPLATE, "## 13. Assumptions & Open Questions", "### Assumptions")
     assert "§ 11f.demo_access_path" in s13
+
+
+def test_citadel_gate_asks_for_the_eval_judge_at_design_time():
+    """Live run 15/12 B8: a Citadel-only account found out at the eval stage that the judge had no model."""
+    gate = _section(SKILL, "#### Citadel model-path gate", "#### Pre-generation confirmation")
+    for marker in ("eval judge", "eval_judge_deployment", "evaluate-admin-connected-models", "score_model"):
+        assert marker in gate, marker

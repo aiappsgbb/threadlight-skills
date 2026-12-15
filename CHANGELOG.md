@@ -7,6 +7,60 @@ field.
 
 ## [Unreleased]
 
+### 2.91.0: live-run fixes: evals stage passes, workspace builds, automatic ACA fallback, demo asks less
+
+- **Why.** Live run 15/12 (2.90.0, three arms on an internal test subscription, n=1 each): every
+  arm ended "blocked at evals"; the workspace image build failed; Container
+  Apps in swedencentral failed or stayed `Updating` for about 30 minutes and
+  the fallback was manual; a reused DataZoneStandard deployment was blocked by
+  a GlobalStandard quota probe; ops alerts with an empty mailbox failed
+  `azd up`; `cost_projection` was re-handed forever; the 13-field cost wizard
+  was half of the SE questions in a demo; rubric evals hit 429/500 and a
+  Citadel-only account had no judge; the APIM key stayed in the contract
+  deployment record (A7); Work IQ surfaced other engagements; the NET-502
+  gateway trace was never run.
+- **Evals stage** (`threadlight-auto` 1.11.0). The planner accepts the
+  EVAL-106..109 gate capabilities `evals_check.py` emits (validated when
+  present); a contract test runs `evals_check` output through the planner.
+- **Workspace build** (`threadlight-deploy` 1.16.0). The root `.dockerignore`
+  allowlists `src/workspace/` when the chat workspace is generated.
+- **Container Apps region fallback (F-24).** `hooks/aca-region.sh` runs before
+  every provision in both profiles (Fast-PoC gains `acaLocation`); an
+  environment in a non-terminal state past `THREADLIGHT_ACA_STUCK_MINUTES`
+  (default 15) counts as no capacity; `--run` applies the fallback for
+  demo-sandbox/customer-pilot (same residency, only the environment moves,
+  recorded in `recovery_events`) and stops for production-bound. The preflight
+  fix line stays inside the declared residency.
+- **Reuse preflight.** SPEC § 11f reuse makes `model_quota` check that the
+  reused deployment exists (`az cognitiveservices account deployment show`)
+  instead of GlobalStandard quota.
+- **Ops alerts.** Off for a demo sandbox without a mailbox; on with a mailbox
+  or for customer-pilot/production-bound. `THREADLIGHT_OPS_ALERTS` still wins.
+- **Deploy time.** `--complete-stage deploy` (now for every deploy), the `--run`
+  handoff and the postdeploy hook record the deploy time `cost_projection` reads.
+- **Extra tags.** `THREADLIGHT_EXTRA_TAGS="k=v k2=v2"` reaches every resource,
+  the workspace module and the resource group, in both profiles.
+- **Cost wizard** (`threadlight-consumption-iq` 0.6.0). A demo sandbox gets the
+  wizard defaults, recorded as `profile_source: wizard-defaults`; `--ask` asks.
+- **Eval robustness.** `run_evals.py` retries 429 with backoff and half the
+  rows per run (bounded), retries a service 500 once and then reports
+  `service_error` (exit 2), and takes a declared judge
+  (`THREADLIGHT_EVAL_JUDGE_MODEL`, SPEC `eval_judge_deployment`); a connected
+  model judges built-ins only, so the rubric stops early. The Citadel gate in
+  `threadlight-design` 1.20.0 asks for the judge at design time.
+- **A7** (`threadlight-citadel-spoke` 2.2.0). `purge_deployment_record.py`
+  deletes the contract deployment record after deploy and verifies with
+  `az deployment sub show`.
+- **Work IQ filter.** Step 1a asks only about the named customer/process,
+  discards other engagements before showing, shows kept rows and the discard
+  count, never surfaces another customer.
+- **NET-502 in `--run`** (`threadlight-production-ready` 0.20.0). A mandatory
+  gateway adds a `gateway_trace` handoff after Invoke and before Evals;
+  `collect_gateway_trace.py --from-azd --latest` (and `--list-roles`) finds the
+  inputs.
+- **Not verified live.** All of the above is offline (mocked `az`/`azd`/HTTP);
+  the 2.91.0 live rerun follows.
+
 ### 2.90.0: correctness: Responses opt-in, proven gateway path, checked citations, valid eval judges, verified teardown, held-out gate
 
 - **Why.** v6 items 8 to 13 (field test, December 2026): the Copilot SDK +

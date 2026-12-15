@@ -43,6 +43,18 @@ PUBLIC_PYPI = "https://pypi.org/simple/"
 CAPACITY_ERROR = "ManagedEnvironmentCapacityHeavyUsageError"
 # Region fallback policy default order (threadlight-auto SKILL.md); SPEC § 12 residency still applies.
 DEFAULT_REGIONS = ("westus3", "eastus2", "northcentralus")
+# SPEC § 12 residency -> the regions a fallback may use (same table as hooks/aca-region.sh). EU: EU and EFTA.
+GEOGRAPHIES = {
+    "EU": ("swedencentral", "germanywestcentral", "francecentral", "italynorth", "polandcentral", "spaincentral",
+           "northeurope", "westeurope", "norwayeast", "switzerlandnorth"),
+    "UK": ("uksouth", "ukwest"),
+    "US": ("westus3", "eastus2", "northcentralus", "eastus", "centralus", "southcentralus", "westus2", "westus"),
+    "INDIA": ("centralindia", "southindia"),
+}
+# An environment left in a non-terminal state this long counts as no capacity (live run 2026-12-15:
+# create accepted, then `Updating` for about 30 minutes). THREADLIGHT_ACA_STUCK_MINUTES overrides it.
+ACA_STUCK_MINUTES = 15
+_ACA_TERMINAL = {"succeeded", "failed", "canceled", "cancelled", "deleting", "scheduledfordelete"}
 # Without a configured capacity, the F-03 recovery margin.
 MIN_FREE_QUOTA = 30
 
@@ -153,9 +165,26 @@ def resolve_inputs(workspace: Path, *, region=None, model=None, subscription=Non
         "subscription": subscription or azd.get("AZURE_SUBSCRIPTION_ID") or None,
         "tenant": azd.get("AZURE_TENANT_ID") or None,
         "resource_group": azd.get("AZURE_RESOURCE_GROUP") or None,
-        # Reuse (generate_only --existing-model-deployment): no model deployment is created.
-        "existing_model_deployment": _parameter(workspace, "existingModelDeployment", azd),
+        # Reuse (generate_only --existing-model-deployment, or SPEC § 11f before generate-only ran):
+        # no model deployment is created, so the probe checks the reused one exists instead of quota.
+        "existing_model_deployment": _parameter(workspace, "existingModelDeployment", azd)
+        or _spec_value(workspace, "existing_model_deployment"),
+        "existing_project": _parameter(workspace, "existingProjectId", azd)
+        or _spec_value(workspace, "existing_foundry_project"),
     }
+
+
+def _spec_value(workspace: Path, key: str) -> str | None:
+    """A top-level ``key: value`` of SPEC § 11f (specs/SPEC.md); ``none``/``null`` and placeholders count as unset."""
+    path = workspace / "specs" / "SPEC.md"
+    text = path.read_text(encoding="utf-8", errors="ignore") if path.is_file() else ""
+    match = re.search(rf"^\s*{key}:[ \t]*([^\s#]+)", text, re.M)
+    value = match.group(1).strip("`'\"") if match else ""
+    return None if value.lower() in ("", "none", "null", "~") or value.startswith(("<", "[")) else value
+
+
+_PROJECT_ID = re.compile(r"/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/([\w.()-]{1,90})/providers/"
+                         r"Microsoft\.CognitiveServices/accounts/([A-Za-z0-9][A-Za-z0-9-]{1,63})/projects/[\w.-]+", re.I)
 
 
 # -- probes ----------------------------------------------------------------------
@@ -215,8 +244,7 @@ def _signed_in(probe: str, context: dict[str, Any]) -> dict[str, Any] | None:
 
 def probe_model_quota(run: Runner, inputs: dict[str, Any], context: dict[str, Any], **_) -> list[dict[str, Any]]:
     if inputs.get("existing_model_deployment"):
-        return [_result("model_quota", "pass", f"reuses the existing model deployment "
-                        f"{inputs['existing_model_deployment']}: no new model quota needed")]
+        return _probe_reused_deployment(run, inputs, context)
     region, model, sku = inputs.get("region"), inputs.get("model"), inputs.get("sku")
     if not region or not model:
         return [_result("model_quota", "not-checked", "region or model not known yet",
@@ -242,6 +270,40 @@ def probe_model_quota(run: Runner, inputs: dict[str, Any], context: dict[str, An
                         "choose a region with free quota (region fallback policy): re-run with --region <region>, "
                         "or lower the deployment: azd env set AZURE_AI_MODEL_CAPACITY <n>")]
     return [_result("model_quota", "pass", f"{model} {sku} in {region}: {free} free, {need} needed")]
+
+
+def _probe_reused_deployment(run: Runner, inputs: dict[str, Any], context: dict[str, Any]) -> list[dict[str, Any]]:
+    """Reuse (#273): the deployment must exist in the reused account; its SKU (DataZoneStandard, ...) is not ours to check."""
+    name = inputs["existing_model_deployment"]
+    match = _PROJECT_ID.fullmatch(inputs.get("existing_project") or "")
+    if not match:
+        return [_result("model_quota", "pass", f"reuses the existing model deployment {name}: no new model quota "
+                        "needed (existence not verified: no existing_foundry_project resource id)")]
+    pending = _signed_in("model_quota", context)
+    if pending:
+        return [pending]
+    subscription, group, account = match.groups()
+    rc, stdout, stderr = run(["az", "cognitiveservices", "account", "deployment", "show", "--name", account,
+                              "--resource-group", group, "--deployment-name", name, "--subscription", subscription,
+                              "-o", "json"])
+    found = _json(stdout) if rc == 0 else None
+    listing = (f"az cognitiveservices account deployment list --name {account} --resource-group {group} "
+               f"--subscription {subscription}")
+    if isinstance(found, dict):
+        sku = found.get("sku") or {}
+        state = (found.get("properties") or {}).get("provisioningState", "Succeeded")
+        model = ((found.get("properties") or {}).get("model") or {}).get("name") or "?"
+        detail = (f"reuses the existing deployment {name} ({model}, {sku.get('name', '?')}, capacity "
+                  f"{sku.get('capacity', '?')}) in {account}: no new model quota needed")
+        if state != "Succeeded":
+            return [_result("model_quota", "gap", f"{detail}, but it is {state}",
+                            f"wait for the deployment to finish, or name another one in SPEC § 11f existing_model_deployment ({listing})")]
+        return [_result("model_quota", "pass", detail)]
+    if re.search(r"NotFound|does not exist|could not be found", stderr, re.I):
+        return [_result("model_quota", "gap", f"the reused deployment {name} does not exist in {account}",
+                        f"name an existing one in SPEC § 11f existing_model_deployment ({listing})")]
+    return [_result("model_quota", "not-checked", f"cannot read the reused deployment {name} in {account}: "
+                    f"{stderr.strip()[:120]}", listing, blocking=False)]
 
 
 def _aca_fix(workspace: Path, region: str) -> str:
@@ -272,17 +334,30 @@ def probe_aca_capacity(run: Runner, inputs: dict[str, Any], context: dict[str, A
         return [_result("aca_capacity", "not-checked", "az provider show Microsoft.App failed",
                         "az provider register --namespace Microsoft.App", blocking=False)]
     offered = {_norm(x) for x in locations}
-    candidates = [r for r in DEFAULT_REGIONS if r != region and r in offered] or sorted(offered - {region})[:1]
+    residency = _residency(workspace)
+    order = GEOGRAPHIES.get(residency or "", ()) if residency else DEFAULT_REGIONS
+    candidates = [r for r in order if r != region and r in offered]
+    if not residency:
+        candidates = candidates or sorted(offered - {region})[:1]
     alternative = candidates[0] if candidates else "<region>"
     if region not in offered:
         return [_result("aca_capacity", "gap", f"{region} does not offer Microsoft.App/managedEnvironments",
                         "choose a region that offers Container Apps: " + _aca_fix(workspace, alternative))]
-    # Resume: an earlier deployment in the same resource group failed there with the capacity error.
+    # Resume: an earlier deployment in the same resource group failed there with the capacity error,
+    # or an environment there is stuck in a non-terminal state.
     rg = inputs.get("resource_group")
     if rg:
         envs = _json(run(["az", "resource", "list", "--resource-group", rg, "--resource-type",
-                          "Microsoft.App/managedEnvironments", "-o", "json"])[1]) or []
+                          "Microsoft.App/managedEnvironments", "--expand", "createdTime,changedTime",
+                          "-o", "json"])[1]) or []
         here = {e.get("name") for e in envs if isinstance(e, dict) and _norm(e.get("location")) == region}
+        stuck = _stuck_environment(envs, region, env)
+        if stuck:
+            gap = _result("aca_capacity", "gap", f"{stuck} in {region} (create accepted, never finished)",
+                          "stop azd up, cancel the running deployment (az deployment group cancel), then "
+                          + _aca_fix(workspace, alternative)
+                          + " (the region fallback policy applies it for demo-sandbox/customer-pilot)")
+            return [{**gap, "signal": "stuck"}]
         if here:
             failed = _json(run(["az", "deployment", "group", "list", "--resource-group", rg, "--query",
                                 "[?properties.provisioningState=='Failed'].name", "-o", "json"])[1]) or []
@@ -292,10 +367,45 @@ def probe_aca_capacity(run: Runner, inputs: dict[str, Any], context: dict[str, A
                 for op in ops:
                     target = ((op.get("properties") or {}).get("targetResource") or {}).get("resourceName")
                     if target in here and CAPACITY_ERROR in json.dumps(op):
-                        return [_result("aca_capacity", "gap", f"{CAPACITY_ERROR} in {region} (deployment {name})",
-                                        "retry later in the same region, or " + _aca_fix(workspace, alternative))]
+                        gap = _result("aca_capacity", "gap", f"{CAPACITY_ERROR} in {region} (deployment {name})",
+                                      "retry later in the same region, or " + _aca_fix(workspace, alternative))
+                        return [{**gap, "signal": "capacity"}]
     note = "; create mode runs in the preprovision hook" if mode == "create" else ""
     return [_result("aca_capacity", "pass", f"{region} offers Container Apps, no earlier capacity failure{note}")]
+
+
+def _residency(workspace: Path) -> str | None:
+    """SPEC § 12 ``- **residency**: `EU```; the template's choice list counts as unset."""
+    path = workspace / "specs" / "SPEC.md"
+    text = path.read_text(encoding="utf-8", errors="ignore") if path.is_file() else ""
+    match = re.search(r"^\s*-\s*\*\*residency\*\*\s*:\s*(.+)$", text, re.M)
+    if not match or re.search(r"`\s*\|\s*`", match.group(1)):
+        return None
+    values = re.findall(r"`([^`]+)`", match.group(1)) or [match.group(1).strip()]
+    return None if values[0].startswith("[") else values[0].strip().upper()
+
+
+def _stuck_environment(envs: Any, region: str, env: dict[str, str]) -> str | None:
+    raw = str(env.get("THREADLIGHT_ACA_STUCK_MINUTES", ACA_STUCK_MINUTES)).strip()
+    bound = int(raw) if raw.isdigit() and int(raw) >= 1 else ACA_STUCK_MINUTES
+    now = datetime.now(timezone.utc)
+    for item in envs if isinstance(envs, list) else []:
+        if not isinstance(item, dict) or _norm(item.get("location")) != region:
+            continue
+        state = str(item.get("provisioningState") or (item.get("properties") or {}).get("provisioningState") or "")
+        since = str(item.get("changedTime") or item.get("createdTime") or "")
+        if not state or state.lower() in _ACA_TERMINAL or not since:
+            continue
+        try:
+            started = datetime.fromisoformat(since.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        minutes = int((now - started).total_seconds() // 60)
+        if minutes >= bound:
+            return f"Container Apps environment {item.get('name')} stuck in {state} for {minutes} min"
+    return None
 
 
 def probe_roles(run: Runner, inputs: dict[str, Any], context: dict[str, Any], **_) -> list[dict[str, Any]]:
@@ -378,7 +488,7 @@ PROBE_FUNCTIONS = {
 }
 
 
-ENV_INPUTS = ("THREADLIGHT_ACA_CAPACITY_PROBE", "PIP_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX_URL",
+ENV_INPUTS = ("THREADLIGHT_ACA_CAPACITY_PROBE", "THREADLIGHT_ACA_STUCK_MINUTES", "PIP_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX_URL",
               "THREADLIGHT_PYPI_PROXY")
 
 

@@ -115,3 +115,42 @@ def test_collector_cli_runs_offline(tmp_path):
                            "returns-agent", "--out", str(out)], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     assert json.loads(out.read_text())["correlated"] is True
+
+
+# Live run 15/12: the proof was never run in the Citadel arm. The agent needs the trace id
+# and the App Insights inputs without a manual hunt.
+
+def test_collector_finds_the_latest_agent_operation_and_the_apps_from_azd(tmp_path, monkeypatch):
+    calls = []
+    azd = {"APPLICATIONINSIGHTS_RESOURCE_ID": "/subscriptions/s/resourceGroups/rg/providers/microsoft.insights/components/appi-agent",
+           "THREADLIGHT_GATEWAY_APPINSIGHTS": "/subscriptions/h/resourceGroups/rg-hub/providers/microsoft.insights/components/appi-hub",
+           "THREADLIGHT_AGENT_ROLE": "returns-agent"}
+    saved = json.loads((FIXTURES / "kql-correlated.json").read_text())
+
+    def fake(cmd, **_):
+        calls.append(cmd)
+        if cmd[:3] == ["azd", "env", "get-values"]:
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps(azd), stderr="")
+        query = cmd[cmd.index("--analytics-query") + 1]
+        if "top 1 by timestamp" in query:
+            assert "returns-agent" in query
+            latest = {"tables": [{"columns": [{"name": "operation_Id"}], "rows": [[OP]]}]}
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps(latest), stderr="")
+        assert "appi-hub" in query and "appi-agent" in query
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps(saved), stderr="")
+
+    monkeypatch.setattr(cgt.subprocess, "run", fake)
+    out = tmp_path / "evidence" / "gateway-trace.json"
+    assert cgt.main(["--from-azd", "--latest", "--out", str(out)]) == 0
+    data = json.loads(out.read_text())
+    assert data["operation_id"] == OP and data["correlated"] is True
+
+
+def test_collector_without_an_agent_role_lists_the_roles_to_choose_from(tmp_path, monkeypatch, capsys):
+    roles = {"tables": [{"columns": [{"name": "cloud_RoleName"}, {"name": "n"}],
+                         "rows": [["returns-agent", 12], ["apim-hub", 40]]}]}
+    monkeypatch.setattr(cgt.subprocess, "run", lambda cmd, **_: types.SimpleNamespace(
+        returncode=0, stdout=json.dumps(roles), stderr=""))
+    assert cgt.main(["--app", "appi-agent", "--list-roles"]) == 0
+    out = capsys.readouterr().out
+    assert "returns-agent" in out and "apim-hub" in out

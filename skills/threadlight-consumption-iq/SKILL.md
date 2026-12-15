@@ -16,7 +16,7 @@ description: >-
   rightsizing outside a pilot (use cost-analysis / cost-governance /
   cost-optimization); Bicep mutation (use threadlight-deploy).
 metadata:
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # Threadlight Consumption IQ — post-deploy cost projection + SKU diff
@@ -215,7 +215,7 @@ cross-cloud comparison.
 | Phase | Script | What it does | Resumable from |
 |---|---|---|---|
 | 1. discover | `discover.py` | Walk Bicep + `azd env` → list of normalized resource selectors | always |
-| 2. load-profile | `load_profile_wizard.py` | Read SPEC § 12; if missing, run interactive prompt; write back to SPEC | always (idempotent) |
+| 2. load-profile | `load_profile_wizard.py` | Read SPEC § 12; if missing, run interactive prompt; write back to SPEC. A demo sandbox (SPEC § 11f `deployment_target: demo-sandbox`) gets the wizard defaults without a question, recorded as `profile_source: wizard-defaults`; `--ask` asks anyway (the SE wants a real cost projection), `--defaults` forces the defaults | always (idempotent) |
 | 3. price | `pricing_client.py` | Hit `Azure-pricing` MCP for each SKU + 2–3 alternatives per resource | cache to `.threadlight/cost-cache.json` (TTL 24h) |
 | 4. project | `projectors/<resource>.py` | Apply per-resource consumption formulas to load_profile | always |
 | 5. compare | `projectors/<resource>.py` | Build per-resource alternative comparisons | always |
@@ -227,7 +227,7 @@ cross-cloud comparison.
 ```bash
 # Individual phases
 scripts/consumption_iq.py discover
-scripts/consumption_iq.py load-profile [--non-interactive]
+scripts/consumption_iq.py load-profile [--non-interactive] [--defaults | --ask]
 scripts/consumption_iq.py price
 scripts/consumption_iq.py project [--only <resource_kind>]
 scripts/consumption_iq.py recommend

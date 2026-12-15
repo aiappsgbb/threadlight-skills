@@ -180,3 +180,75 @@ def test_workspace_bicep_builds(tmp_path, profile):
     bicep = (project / "infra" / "main.bicep").read_text()
     internal = re.search(r"internalEnvironment: (true|false)", bicep).group(1)
     assert internal == ("true" if profile == "private" else "false")
+
+
+def _dockerignore_excludes(rules: list[str], rel: str) -> bool:
+    """Docker semantics: last matching rule wins; a rule on a parent directory covers its files."""
+    def regex(pattern: str) -> re.Pattern:
+        out = ""
+        i = 0
+        while i < len(pattern):
+            if pattern.startswith("**/", i):
+                out, i = out + "(?:.*/)?", i + 3
+            elif pattern.startswith("**", i):
+                out, i = out + ".*", i + 2
+            elif pattern[i] == "*":
+                out, i = out + "[^/]*", i + 1
+            else:
+                out, i = out + re.escape(pattern[i]), i + 1
+        return re.compile(out + r"\Z")
+
+    parts = rel.split("/")
+    candidates = ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
+    excluded = False
+    for rule in rules:
+        negate = rule.startswith("!")
+        if any(regex(rule.lstrip("!")).match(c) for c in candidates):
+            excluded = not negate
+    return excluded
+
+
+@pytest.mark.parametrize("profile", ["fast-poc", "private"])
+def test_root_dockerignore_keeps_every_file_the_workspace_and_mcp_images_copy(tmp_path, profile):
+    """Live run 15/12 B4: the root allowlist dropped src/workspace/, so the workspace build failed."""
+    project = _generate(_project(tmp_path, None, target="demo-sandbox"), tmp_path, "--profile", profile)
+    rules = [line.strip() for line in (project / ".dockerignore").read_text().splitlines()
+             if line.strip() and not line.startswith("#")]
+    for dockerfile in ("src/workspace/Dockerfile", "src/mcp/Dockerfile"):
+        for source in re.findall(r"^COPY\s+(?!--)(\S+)\s", (project / dockerfile).read_text(), re.M):
+            path = project / source.rstrip("/")
+            # A directory COPY needs its code and data, not the Dockerfile that sits beside it.
+            files = ([p for p in path.rglob("*") if p.is_file() and p.name != "Dockerfile"
+                      and "__pycache__" not in p.parts] if path.is_dir() else [path])
+            assert files, (dockerfile, source)
+            for file in files:
+                rel = file.relative_to(project).as_posix()
+                assert not _dockerignore_excludes(rules, rel), (dockerfile, rel)
+    assert _dockerignore_excludes(rules, ".venv/lib/x.py") and _dockerignore_excludes(rules, "src/agent/container.py")
+
+
+@pytest.mark.skipif(shutil.which("az") is None, reason="az CLI (bicep) not installed")
+@pytest.mark.parametrize("profile", ["fast-poc", "private"])
+def test_extra_tags_reach_every_resource_and_the_resource_group(tmp_path, profile):
+    """Live run 15/12: arms hand-added project/review-by tags; THREADLIGHT_EXTRA_TAGS="k=v k2=v2" does it."""
+    project = _generate(_project(tmp_path, None, target="demo-sandbox"), tmp_path, "--profile", profile)
+    params = json.loads((project / "infra" / "main.parameters.json").read_text())["parameters"]
+    assert params["extraTags"] == {"value": "${THREADLIGHT_EXTRA_TAGS=}"}
+    bicep = (project / "infra" / "main.bicep").read_text()
+    assert "param extraTags string = ''" in bicep
+    for line in re.findall(r"^\s*tags:.*$", bicep, re.M):
+        assert "allTags" in line, line
+    for module in (project / "infra" / "modules").glob("*.bicep"):
+        for line in re.findall(r"^\s*tags:.*$", module.read_text(), re.M):
+            assert re.search(r"\btags\b", line.split(":", 1)[1]), (module.name, line)
+    out = tmp_path / "main.json"
+    result = subprocess.run(["az", "bicep", "build", "--file", str(project / "infra" / "main.bicep"),
+                             "--outfile", str(out)], capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stderr
+    template = json.loads(out.read_text())
+    assert "parameters('extraTags')" in json.dumps(template["variables"])
+    resources = template["resources"]
+    resources = resources.values() if isinstance(resources, dict) else resources
+    rg_tags = [r for r in resources if r["type"] == "Microsoft.Resources/tags"]
+    assert len(rg_tags) == 1 and "extraTagObject" in json.dumps(rg_tags[0])
+    assert "azd env set THREADLIGHT_EXTRA_TAGS" in (project / "DEPLOY.md").read_text()

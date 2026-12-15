@@ -19,6 +19,8 @@
     "enableOpsAlerts": { "value": "${THREADLIGHT_OPS_ALERTS=false}" },
     "alertEmail": { "value": "${THREADLIGHT_ALERT_EMAIL=}" },
     "monthlyBudget": { "value": "${THREADLIGHT_MONTHLY_BUDGET=0}" },
+    "acaLocation": { "value": "${ACA_LOCATION=}" },
+    "extraTags": { "value": "${THREADLIGHT_EXTRA_TAGS=}" },
     "tags": {
       "value": {
         "owner": "${THREADLIGHT_OWNER}",
